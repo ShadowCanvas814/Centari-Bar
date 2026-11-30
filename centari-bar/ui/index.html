@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Centari Bar</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="dock" class="dock">
+
+    <section class="widget" id="w-clock" data-widget="clock">
+      <div class="clock-left">
+        <span class="clock-day" id="clock-day">MONDAY</span>
+        <span class="clock-date" id="clock-date">Nov 30</span>
+      </div>
+      <span class="clock-sep"></span>
+      <div class="clock-right">
+        <span class="clock-time" id="clock-time">--:--</span>
+        <span class="clock-sub" id="clock-sub"></span>
+      </div>
+    </section>
+
+    <section class="widget widget-playing" id="w-playing" data-widget="now_playing">
+      <div class="playing-art"><span id="playing-icon">♪</span></div>
+      <div class="playing-text">
+        <span class="playing-title" id="playing-title">Nothing playing</span>
+        <span class="playing-artist" id="playing-artist">Centari Bar</span>
+      </div>
+      <div class="playing-controls">
+        <button class="icon-btn" id="media-prev" title="Previous"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 6h2v12H6zM20 6v12L9.5 12z"/></svg></button>
+        <button class="icon-btn play" id="media-play" title="Play / pause"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+        <button class="icon-btn" id="media-next" title="Next"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16 6h2v12h-2zM4 6v12l10.5-6z"/></svg></button>
+      </div>
+    </section>
+
+    <section class="widget widget-system" id="w-system" data-widget="system">
+      <div class="ring" title="CPU">
+        <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="cpu-fill" cx="18" cy="18" r="15" pathLength="100"/></svg>
+        <span class="ring-text" id="cpu-value">0</span>
+        <span class="ring-label">CPU</span>
+      </div>
+      <div class="ring" title="RAM">
+        <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15"/><circle class="ring-fg" id="ram-fill" cx="18" cy="18" r="15" pathLength="100"/></svg>
+        <span class="ring-text" id="ram-value">0</span>
+        <span class="ring-label">RAM</span>
+      </div>
+    </section>
+
+    <section class="widget" id="w-disk" data-widget="disk">
+      <span class="mini-icon">⛁</span>
+      <span class="mini-value" id="disk-value">-- / -- GB</span>
+    </section>
+
+    <section class="widget" id="w-network" data-widget="network">
+      <span class="mini-icon">↓</span><span class="mini-value" id="net-down">0 KB/s</span>
+      <span class="mini-icon">↑</span><span class="mini-value" id="net-up">0 KB/s</span>
+    </section>
+
+    <section class="widget" id="w-battery" data-widget="battery">
+      <div class="batt" title="Battery">
+        <div class="batt-fill" id="battery-fill"></div>
+        <span class="batt-text"><span id="battery-icon"></span><span id="battery-value">--</span></span>
+      </div>
+    </section>
+
+    <section class="widget" id="w-cpu-temp" data-widget="cpu_temp">
+      <span class="mini-icon">🌡</span>
+      <span class="mini-value" id="cpu-temp-value">--°C</span>
+    </section>
+
+    <section class="widget" id="w-uptime" data-widget="uptime">
+      <span class="mini-icon">⏱</span>
+      <span class="mini-value" id="uptime-value">--</span>
+    </section>
+
+    <section class="widget widget-weather" id="w-weather" data-widget="weather">
+      <span class="weather-icon" id="weather-icon">✦</span>
+      <span class="weather-temp" id="weather-temp">--°</span>
+      <span class="weather-place" id="weather-place">locating…</span>
+    </section>
+
+    <section class="widget" id="w-world-clock" data-widget="world_clock">
+      <span class="clock-time" id="world-clock-time" style="font-size:13px">--:--</span>
+      <span class="clock-date" id="world-clock-tz">--</span>
+    </section>
+
+    <section class="widget widget-apps" id="w-apps" data-widget="pinned_apps">
+      <div class="apps-row" id="apps-row"></div>
+      <button class="app-add" id="app-add" title="Pin an app">+</button>
+    </section>
+
+    <section class="widget widget-search" id="w-search" data-widget="search">
+      <span class="mini-icon">🔎</span>
+      <input type="text" id="search-input" class="search-input" placeholder="Search the web…" autocomplete="off" />
+    </section>
+
+    <section class="widget" id="w-screenshot" data-widget="screenshot">
+      <button class="icon-btn" id="screenshot-btn" title="Snip a screenshot">✂</button>
+    </section>
+
+    <section class="widget widget-todo" id="w-todo" data-widget="todo">
+      <button class="todo-count" id="todo-toggle">
+        <span id="todo-done">0</span>/<span id="todo-total">0</span> to-do
+      </button>
+    </section>
+
+    <section class="widget" id="w-notes" data-widget="notes">
+      <button class="icon-btn" id="notes-btn" title="Notes">🗒</button>
+    </section>
+
+    <section class="widget widget-agenda" id="w-agenda" data-widget="agenda">
+      <button class="agenda-next" id="agenda-toggle">
+        <div class="cal-badge"><span id="cal-dow">MON</span><b id="cal-day">30</b></div>
+        <div class="agenda-text">
+          <span class="agenda-title" id="agenda-next-text">No events</span>
+          <span class="agenda-sub" id="agenda-next-sub">Click to add one</span>
+        </div>
+      </button>
+    </section>
+
+    <section class="widget" id="w-clipboard" data-widget="clipboard">
+      <button class="icon-btn" id="clipboard-btn" title="Clipboard history">📋</button>
+    </section>
+
+    <section class="widget widget-pomodoro" id="w-pomodoro" data-widget="pomodoro">
+      <span class="pomo-time" id="pomo-time">25:00</span>
+      <button class="pomo-toggle" id="pomo-toggle">▶</button>
+    </section>
+
+    <section class="widget widget-power" id="w-power" data-widget="power">
+      <button class="icon-btn" id="power-lock" title="Lock">🔒</button>
+      <button class="icon-btn" id="power-sleep" title="Sleep">🌙</button>
+      <button class="icon-btn danger" id="power-restart" title="Restart">⟳</button>
+      <button class="icon-btn danger" id="power-shutdown" title="Shut down">⏻</button>
+    </section>
+
+    <section class="widget widget-volume" id="w-volume" data-widget="volume">
+      <button class="icon-btn" id="vol-mute" title="Mute">🔇</button>
+      <button class="icon-btn" id="vol-down" title="Volume down">🔉</button>
+      <button class="icon-btn" id="vol-up" title="Volume up">🔊</button>
+    </section>
+
+    <button class="settings-btn" id="settings-btn" title="Settings"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+  </div>
+
+  <!-- To-do panel -->
+  <div class="panel" id="todo-panel" hidden>
+    <div class="panel-header">To-do <button class="panel-close" data-close="todo-panel">✕</button></div>
+    <div class="todo-list" id="todo-list"></div>
+    <form class="todo-new" id="todo-new">
+      <input type="text" id="todo-input" placeholder="Add a task…" autocomplete="off" />
+    </form>
+  </div>
+
+  <!-- Agenda panel -->
+  <div class="panel" id="agenda-panel" hidden>
+    <div class="panel-header">Agenda <button class="panel-close" data-close="agenda-panel">✕</button></div>
+    <div class="todo-list" id="agenda-list"></div>
+    <form class="todo-new agenda-new" id="agenda-new">
+      <input type="text" id="agenda-text-input" placeholder="Event…" autocomplete="off" />
+      <input type="datetime-local" id="agenda-when-input" />
+      <button type="submit" class="icon-btn" title="Add">+</button>
+    </form>
+  </div>
+
+  <!-- Clipboard panel -->
+  <div class="panel" id="clipboard-panel" hidden>
+    <div class="panel-header">
+      Clipboard history
+      <span>
+        <button class="panel-close" id="clipboard-clear" title="Clear history" style="margin-right:4px">🗑</button>
+        <button class="panel-close" data-close="clipboard-panel">✕</button>
+      </span>
+    </div>
+    <div class="todo-list" id="clipboard-list"></div>
+  </div>
+
+  <!-- Notes panel -->
+  <div class="panel" id="notes-panel" hidden>
+    <div class="panel-header">Notes <button class="panel-close" data-close="notes-panel">✕</button></div>
+    <textarea class="notes-area" id="notes-area" placeholder="Jot something down…"></textarea>
+  </div>
+
+  <!-- Installed-apps picker -->
+  <div class="panel" id="app-picker-panel" hidden>
+    <div class="panel-header">Add an app <button class="panel-close" data-close="app-picker-panel">✕</button></div>
+    <div class="picker-search"><input type="text" id="app-picker-search" class="settings-input" placeholder="Search installed apps…" autocomplete="off" /></div>
+    <div class="todo-list" id="app-picker-list"></div>
+  </div>
+
+  <!-- Settings panel -->
+  <div class="panel" id="settings-panel" hidden>
+    <div class="panel-header">Settings <button class="panel-close" data-close="settings-panel">✕</button></div>
+    <div class="settings-section">
+      <div class="settings-label">Widgets — drag to reorder, toggle to show/hide</div>
+      <ul class="widget-list" id="widget-list"></ul>
+    </div>
+    <div class="settings-section">
+      <div class="settings-label">Pinned apps — edit the badge shown on the dock, or remove one</div>
+      <ul class="widget-list" id="pinned-apps-settings-list"></ul>
+      <button class="settings-add-btn" id="pinned-apps-settings-add">+ Add from installed apps</button>
+      <button class="settings-add-btn" id="pinned-apps-browse">Browse for a file…</button>
+    </div>
+    <div class="settings-section">
+      <div class="settings-label">Taskbar</div>
+      <label class="settings-row" style="gap:6px">
+        <input type="checkbox" id="replace-taskbar-toggle" />
+        Replace the real Windows taskbar (hide it while Centari Bar runs)
+      </label>
+    </div>
+    <div class="settings-section">
+      <div class="settings-label">Style</div>
+      <div class="style-swatches" id="style-swatches">
+        <button class="swatch" data-style="glass"><i></i>Glass</button>
+        <button class="swatch" data-style="ios_glass"><i></i>iOS Glass</button>
+        <button class="swatch" data-style="midnight"><i></i>Midnight</button>
+        <button class="swatch" data-style="black"><i></i>Black</button>
+        <button class="swatch" data-style="white"><i></i>White</button>
+      </div>
+      <div class="settings-row" style="margin-top:10px">
+        <label><input type="radio" name="shape" value="pill" id="shape-pill" /> Pill</label>
+        <label><input type="radio" name="shape" value="full" id="shape-full" /> Full width</label>
+      </div>
+    </div>
+    <div class="settings-section">
+      <div class="settings-label">Dock position</div>
+      <div class="settings-row">
+        <label><input type="radio" name="edge" value="bottom" id="edge-bottom" /> Bottom</label>
+        <label><input type="radio" name="edge" value="top" id="edge-top" /> Top</label>
+      </div>
+    </div>
+    <div class="settings-section">
+      <div class="settings-label">World clock timezone (IANA name, e.g. Asia/Tokyo)</div>
+      <input type="text" id="world-clock-tz-input" class="settings-input" placeholder="America/New_York" />
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
