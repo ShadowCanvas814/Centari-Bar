@@ -1,0 +1,41 @@
+[package]
+name = "centari-bar"
+version = "0.1.0"
+description = "A free, lightweight live-widget dock for Windows"
+authors = ["you"]
+edition = "2021"
+default-run = "centari-bar"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.34"
+dirs = "5"
+starship-battery = "0.10"
+arboard = "3"
+
+# Only pulled in for Windows builds — the same `windows` crate Tauri itself
+# already depends on internally, so this doesn't add a second copy of it to
+# the dependency tree. Used for: reading what's currently playing
+# (Media_Control) and initializing the COM apartment that WinRT call needs
+# (Win32_System_Com).
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Media_Control", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+
+# Keep release builds small and fast: strip symbols, trim a little more time
+# off startup by not unwinding on panic (the whole process just exits).
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+[[bin]]
+name = "centari-bar"
+path = "src/main.rs"
