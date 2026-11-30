@@ -7,7 +7,7 @@ hidden while it runs. Built in Rust (Tauri) to stay light: no bundled
 Chromium, no Node/Electron runtime, just the OS's own WebView2 renderer plus
 a small Rust core.
 
--We will add an installer file once this is out of beta!!
+-We will add an installer file once this is out of alpha!!
 
 ## Why this exists
 
