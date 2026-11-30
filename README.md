@@ -292,3 +292,9 @@ centari-bar/
       ├─ media.rs        # now-playing via Windows' media-session API
       └─ clipboard.rs    # local clipboard-history watcher
 ```
+Inspired heavily by: https://lumabar.xyz
+  go buy their fantastic product, it's worth it!
+
+LICENSE: MIT
+
+CREATORS: ShadowCanvas815, CtRlSoFtW4Re
