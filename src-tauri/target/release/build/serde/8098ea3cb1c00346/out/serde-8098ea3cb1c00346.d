@@ -1,0 +1,14 @@
+C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\serde/8098ea3cb1c00346\out\serde-8098ea3cb1c00346.d: C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\lib.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\integer128.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\mod.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\de.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\ser.rs C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\serde/718cfaf601a96a49\out/private.rs
+
+C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\serde/8098ea3cb1c00346\out\libserde-8098ea3cb1c00346.rlib: C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\lib.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\integer128.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\mod.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\de.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\ser.rs C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\serde/718cfaf601a96a49\out/private.rs
+
+C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\serde/8098ea3cb1c00346\out\libserde-8098ea3cb1c00346.rmeta: C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\lib.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\integer128.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\mod.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\de.rs C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\ser.rs C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\serde/718cfaf601a96a49\out/private.rs
+
+C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\lib.rs:
+C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\integer128.rs:
+C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\mod.rs:
+C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\de.rs:
+C:\Users\toby\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\private\ser.rs:
+C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\serde/718cfaf601a96a49\out/private.rs:
+
+# env-dep:OUT_DIR=C:\\Users\\toby\\OneDrive\\Documents\\centari-bar\\src-tauri\\target\\release\\build\\serde/718cfaf601a96a49\\out

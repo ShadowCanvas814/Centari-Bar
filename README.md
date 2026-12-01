@@ -7,8 +7,6 @@ hidden while it runs. Built in Rust (Tauri) to stay light: no bundled
 Chromium, no Node/Electron runtime, just the OS's own WebView2 renderer plus
 a small Rust core.
 
--We will add an installer file once this is out of alpha!!
-
 ## Why this exists
 
 It's a free alternative to paid taskbar docks like lumabar — same idea (a
@@ -28,12 +26,13 @@ other project; it's an independent implementation of the same *kind* of app.
 - Battery % + charging state (auto-hides on a desktop with no battery)
 - CPU temperature (auto-hides if no sensor is readable — see caveat below)
 - System uptime
-- Weather (no API key — uses IP-based geolocation + Open-Meteo, both free)
+- Weather (no API key — the location is detected automatically from a chain
+  of free IP-geolocation services, the forecast is from Open-Meteo; you can
+  also pick a city in Settings)
 - World clock (second timezone, set its IANA name in Settings)
-- Pinned app launcher — the "+" (dock or Settings) opens a searchable list of
-  installed apps scanned from the Start Menu; "Browse for a file…" is still there. Settings is also where
-  you can also remove one or edit the short badge shown for it (a couple of
-  characters or an emoji — see the icon note below)
+- Pinned app launcher — real app icons, plus a dot under each app that is
+  currently running. The "+" (dock or gallery) lists installed apps scanned
+  from the Start Menu; "Browse for a file…" is still there
 - **Now playing** — real media info (title/artist/playing state) read from
   Windows' own media-session API, not a stub
 - Web search (type, hit Enter, opens your default browser)
@@ -60,10 +59,11 @@ are all read in **one** poll every 2 seconds and returned together, so
 turning on more of those widgets doesn't add more backend round-trips —
 it's the same cost whether 1 or all 7 are enabled.
 
-Only 7 of the 20 are turned on by default (clock, CPU/RAM, weather, pinned
-apps, now playing, to-do, pomodoro) so the dock doesn't look cluttered out
-of the box — the rest are a checkbox away in Settings (⚙), where you can
-also drag to reorder them.
+Only a handful are on the bar by default so it doesn't look cluttered. The
+gear opens the **widget gallery**: drag a widget onto the bar, drag tiles
+around the bar to reorder them, drag one back into the gallery (or click its
+red − badge) to remove it. Click a card to toggle it. The gallery also has
+the **Apps** and **Settings** pages.
 
 - System tray icon with Show/Hide/Quit
 
@@ -105,24 +105,16 @@ previous / play-pause / next. Wallpaper handling is unchanged (the window is
 still transparent, so the glass is a tinted gradient over your own wallpaper,
 not a live blur of it).
 
-## Pinned-app icons: badge, not the real .exe icon (yet)
+## How the app icons work
 
-Each pinned app shows an editable text badge (a letter by default, or
-whatever you type in Settings — a couple of characters or an emoji) rather
-than the program's actual icon pulled from its .exe. That's a deliberate
-choice for now, not an oversight: extracting real Windows file icons needs
-either a chunk of hand-written GDI code (converting an `HICON` to pixel
-data has several easy-to-get-subtly-wrong steps — row padding, bottom-up
-vs. top-down pixel order, BGRA-vs-RGBA channel order — exactly the kind of
-thing that's hard to get right without a Windows machine to actually look
-at the result on) or a third-party crate for it (`windows-icons` is the
-obvious one, but its docs.rs build is currently failing for its latest
-published version, which isn't a great sign to build on sight unseen).
-Given this build already needed two rounds of real-machine fixes, adding a
-second unverified native dependency in the same round felt like the wrong
-trade — the badge is a safe stand-in that's still fully yours to customize.
-Happy to take a run at real icon extraction next, now that the core app is
-confirmed working on a real machine.
+On first sight of an app, the Rust side runs one hidden PowerShell batch that
+resolves each `.lnk` shortcut to its real target and pulls the associated
+icon (`System.Drawing.Icon.ExtractAssociatedIcon`) as a PNG. Results are
+cached in `%APPDATA%\centari-bar\icons`, so later launches don't spawn
+PowerShell at all. Icons are 32px, which is what that API returns; Store/UWP
+apps without a normal shortcut target may fall back to a coloured letter
+badge. The "running" dot compares the app's exe name with the process list
+(refreshed every 3 seconds).
 
 ## Taskbar replacement
 
@@ -292,9 +284,3 @@ centari-bar/
       ├─ media.rs        # now-playing via Windows' media-session API
       └─ clipboard.rs    # local clipboard-history watcher
 ```
-Inspired heavily by: https://lumabar.xyz
-  go buy their fantastic product, it's worth it!
-
-LICENSE: MIT
-
-CREATORS: ShadowCanvas815, CtRlSoFtW4Re
