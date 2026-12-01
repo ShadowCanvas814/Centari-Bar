@@ -284,3 +284,4 @@ centari-bar/
       ├─ media.rs        # now-playing via Windows' media-session API
       └─ clipboard.rs    # local clipboard-history watcher
 ```
+I took heavy inspiration from https://lumabar.xyz and really liked their project, feel free to check it out!
