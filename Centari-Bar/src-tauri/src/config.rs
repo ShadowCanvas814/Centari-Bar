@@ -69,6 +69,11 @@ pub struct AppConfig {
     /// picked in Settings.
     #[serde(default)]
     pub weather_loc: Option<WeatherLoc>,
+    /// "replace" = the dock takes over the taskbar's strip (apps stop above
+    /// it); "floating" = the taskbar is gone, apps use the full screen and
+    /// the pill floats over them.
+    #[serde(default)]
+    pub taskbar_mode: String,
 }
 
 fn default_dock_style() -> String {
@@ -145,6 +150,7 @@ impl Default for AppConfig {
             dock_style: default_dock_style(),
             dock_shape: default_dock_shape(),
             weather_loc: None,
+            taskbar_mode: "replace".to_string(),
         }
     }
 }
@@ -189,6 +195,10 @@ pub fn load_config() -> AppConfig {
             .unwrap_or(0);
         config.widget_order.insert(pos, "now_playing".to_string());
         config.now_playing_moved = true;
+    }
+
+    if config.taskbar_mode != "replace" && config.taskbar_mode != "floating" {
+        config.taskbar_mode = "replace".to_string();
     }
 
     config

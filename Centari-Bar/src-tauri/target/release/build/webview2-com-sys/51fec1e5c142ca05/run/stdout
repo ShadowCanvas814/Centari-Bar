@@ -1,2 +1,0 @@
-cargo:rustc-link-search=native=C:\Users\toby\OneDrive\Documents\centari-bar\src-tauri\target\release\build\webview2-com-sys/51fec1e5c142ca05\out\x64
-cargo:rustc-link-lib=advapi32

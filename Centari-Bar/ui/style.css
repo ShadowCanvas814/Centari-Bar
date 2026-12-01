@@ -998,3 +998,56 @@ input.switch:checked::after { transform: translateX(16px); }
 .ac-remove { width: 22px; height: 22px; border: none; border-radius: 50%; background: none; color: var(--text-muted); cursor: pointer; }
 .ac-remove:hover { background: rgba(239, 68, 68, 0.18); color: #ef4444; }
 .app-list { max-height: 260px; overflow-y: auto; }
+
+/* ---------- now playing: cover art + always-visible play button ---------- */
+.playing-art { overflow: hidden; background-size: cover; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.playing-controls .icon-btn.play {
+  width: 30px;
+  height: 30px;
+  background: #fff;
+  color: #111;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+}
+.playing-controls .icon-btn.play:hover { background: #f1f1f1; }
+.playing-controls .icon-btn.play svg { fill: #111; display: block; }
+
+/* =====================================================================
+   Compact sizing — used in "Replace taskbar" mode, where the bar has to
+   fit inside the taskbar's own (shorter) height so it never overlaps apps.
+   ===================================================================== */
+body.compact .dock { padding: 4px; gap: 3px; }
+body.compact.shape-pill .dock {
+  height: calc(var(--dock-h, 48px) - 4px);
+  margin-bottom: 2px;
+  border-radius: 18px;
+}
+body.compact.shape-pill.dock-top .dock { margin: 2px auto 0; }
+body.compact.shape-full .dock { height: var(--dock-h, 48px); }
+body.compact .dock .widget { padding: 0 9px; gap: 7px; border-radius: 12px; }
+body.compact .dock .widget[data-widget="clock"] { gap: 9px; padding: 0 12px; }
+body.compact .clock-day { font-size: 8px; }
+body.compact .clock-left .clock-date { font-size: 12.5px; }
+body.compact .clock-right .clock-time { font-size: 15px; }
+body.compact .clock-sub { font-size: 9px; }
+body.compact .ring { width: 30px; height: 30px; }
+body.compact .ring-text { font-size: 10px; }
+body.compact .ring-label { font-size: 6.5px; }
+body.compact .widget[data-widget="battery"] { width: 58px; }
+body.compact .batt-text { font-size: 12px; }
+body.compact .playing-art { width: 28px; height: 28px; border-radius: 9px; }
+body.compact .playing-controls .icon-btn.play { width: 24px; height: 24px; }
+body.compact .playing-controls .icon-btn { width: 22px; height: 22px; }
+body.compact .playing-title { font-size: 11.5px; }
+body.compact .cal-badge { width: 28px; height: 30px; border-radius: 9px; }
+body.compact .cal-badge b { font-size: 14px; }
+body.compact .cal-badge span { font-size: 7px; }
+body.compact .agenda-title { font-size: 11.5px; }
+body.compact .agenda-sub { font-size: 10px; }
+body.compact .app-icon, body.compact .app-add { width: 42px; border-radius: 12px; }
+body.compact .app-add { width: 32px; }
+body.compact .app-glyph { width: 24px !important; height: 24px !important; font-size: 12px; border-radius: 8px; }
+body.compact .app-img { width: 26px !important; height: 26px !important; }
+body.compact .app-icon.running::after { bottom: 2px; width: 4px; height: 4px; margin-left: -2px; }
+body.compact .dock .settings-btn { width: 36px; border-radius: 12px; }
+body.compact .rm-badge { width: 16px; height: 16px; line-height: 15px; font-size: 12px; top: -4px; right: -4px; }

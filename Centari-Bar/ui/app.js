@@ -372,23 +372,58 @@ document.getElementById('app-add').addEventListener('click', () => openGallery('
 // API, see src-tauri/src/media.rs). Falls back to the "Nothing playing"
 // placeholder on any error or on a non-Windows build.
 // ---------------------------------------------------------------------
+const PLAY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="#111"><path d="M8 5v14l11-7z"/></svg>';
+const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="#111"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+let lastTrackKey = '';
+
+function setPlayingArt(url) {
+  const art = document.querySelector('#w-playing .playing-art');
+  const icon = document.getElementById('playing-icon');
+  if (url) {
+    art.style.background = `center / cover no-repeat url("${url}")`;
+    icon.style.display = 'none';
+  } else {
+    art.style.background = '';
+    icon.style.display = '';
+  }
+}
+
+let npBusy = false;
+
 async function tickNowPlaying() {
+  if (npBusy) return;
+  npBusy = true;
   try {
     const np = await invoke('get_now_playing');
     const titleEl = document.getElementById('playing-title');
     const artistEl = document.getElementById('playing-artist');
     const iconEl = document.getElementById('playing-icon');
+    const playBtn = document.getElementById('media-play');
     if (np) {
       titleEl.textContent = np.title;
       artistEl.textContent = np.artist || ' ';
-      iconEl.textContent = np.is_playing ? '▶' : '❚❚';
+      iconEl.textContent = '♪';
+      // The play button shows what pressing it will do.
+      playBtn.innerHTML = np.is_playing ? PAUSE_SVG : PLAY_SVG;
+      const key = `${np.title}|${np.artist}`;
+      if (key !== lastTrackKey) {
+        lastTrackKey = key;
+        setPlayingArt(null); // clear the old cover until the new one arrives
+      }
+      if (np.art_changed && np.art) setPlayingArt(np.art);
     } else {
       titleEl.textContent = 'Nothing playing';
       artistEl.textContent = 'Centari Bar';
       iconEl.textContent = '♪';
+      playBtn.innerHTML = PLAY_SVG;
+      lastTrackKey = '';
+      setPlayingArt(null);
     }
   } catch (e) {
-    // Fail quietly — same pattern as the other polled widgets.
+    // Fail quietly — same pattern as the other polled widgets. (The backend
+    // also answers "busy" here if the previous poll is still running.)
+  } finally {
+    npBusy = false;
   }
 }
 
@@ -429,9 +464,10 @@ document.getElementById('power-shutdown').addEventListener('click', () => {
   if (confirm('Shut down this PC now?')) invoke('shutdown_pc');
 });
 
-document.getElementById('media-prev').addEventListener('click', () => invoke('media_prev'));
-document.getElementById('media-play').addEventListener('click', () => invoke('media_play_pause'));
-document.getElementById('media-next').addEventListener('click', () => invoke('media_next'));
+const afterMedia = () => setTimeout(tickNowPlaying, 700);
+document.getElementById('media-prev').addEventListener('click', () => invoke('media_prev').then(afterMedia));
+document.getElementById('media-play').addEventListener('click', () => invoke('media_play_pause').then(afterMedia));
+document.getElementById('media-next').addEventListener('click', () => invoke('media_next').then(afterMedia));
 
 document.getElementById('vol-mute').addEventListener('click', () => invoke('volume_mute'));
 document.getElementById('vol-down').addEventListener('click', () => invoke('volume_down'));
@@ -1254,18 +1290,19 @@ function renderSettingsView(body) {
     (v) => setDockEdge(v)
   )));
 
-  // Taskbar
+  // Taskbar mode
   const tb = section('Taskbar');
-  const toggle = document.createElement('input');
-  toggle.type = 'checkbox';
-  toggle.className = 'switch';
-  toggle.checked = config.replace_taskbar;
-  toggle.addEventListener('change', () => {
-    config.replace_taskbar = toggle.checked;
-    invoke(toggle.checked ? 'hide_real_taskbar' : 'show_real_taskbar');
-    saveConfigSoon();
-  });
-  tb.appendChild(settingRow('Replace the Windows taskbar', toggle));
+  tb.appendChild(settingRow('Mode', seg(
+    [['replace', 'Replace taskbar'], ['floating', 'Floating']],
+    () => config.taskbar_mode,
+    (v) => setTaskbarMode(v)
+  )));
+  const modeNote = document.createElement('div');
+  modeNote.className = 'g-note-line';
+  modeNote.textContent =
+    'Replace: the bar takes the taskbar\'s place and apps stop above it. ' +
+    'Floating: the taskbar is gone, apps fill the whole screen and the pill floats over them (always a pill).';
+  tb.appendChild(modeNote);
 
   // Weather
   const wx = section('Weather');
@@ -1391,15 +1428,47 @@ async function togglePanel(id) {
   }
 }
 
+// In floating mode the window is only as wide as the pill (so the empty
+// strip beside it never blocks clicks on apps underneath); it widens while
+// the gallery or a panel is open.
+function wantedWindowWidth(anyPanel) {
+  if (config.taskbar_mode !== 'floating') return 0;
+  const d = $('dock');
+  const content = Math.ceil(d.scrollWidth + (d.offsetWidth - d.clientWidth)) + 16;
+  const open = galleryOpen() ? 1000 : anyPanel ? 440 : 0;
+  return Math.max(content, open);
+}
+
 async function resizeForPanels() {
   const anyPanel = !!document.querySelector('.panel:not([hidden])');
   const height = galleryOpen() ? GALLERY_H + 16 : anyPanel ? 360 : 0;
   try {
-    await invoke('resize_dock', { panelHeightLogical: height, edge: config.dock_edge });
+    await invoke('resize_dock', {
+      panelHeightLogical: height,
+      edge: config.dock_edge,
+      widthLogical: wantedWindowWidth(anyPanel),
+    });
   } catch (e) {
     console.error('resize_dock failed', e);
   }
 }
+
+// Keep the floating window's width in step with the pill as widgets are
+// added, removed or change size.
+let lastPillWidth = 0;
+let pillTimer = null;
+new ResizeObserver(() => {
+  if (config.taskbar_mode !== 'floating') return;
+  clearTimeout(pillTimer);
+  pillTimer = setTimeout(() => {
+    const d = $('dock');
+    const w = d.scrollWidth + (d.offsetWidth - d.clientWidth);
+    if (Math.abs(w - lastPillWidth) > 2) {
+      lastPillWidth = w;
+      resizeForPanels();
+    }
+  }, 80);
+}).observe($('dock'));
 
 for (const btn of document.querySelectorAll('[data-close]')) {
   btn.addEventListener('click', (e) => togglePanel(e.target.dataset.close));
@@ -1431,8 +1500,34 @@ const DOCK_STYLES = ['glass', 'ios_glass', 'midnight', 'black', 'white'];
 
 function applyDockLook() {
   for (const st of DOCK_STYLES) document.body.classList.toggle(`style-${st}`, config.dock_style === st);
-  document.body.classList.toggle('shape-pill', config.dock_shape !== 'full');
-  document.body.classList.toggle('shape-full', config.dock_shape === 'full');
+  // Floating mode is always a pill — a full-width strip would block clicks
+  // on the apps it's meant to float over.
+  const pill = config.taskbar_mode === 'floating' || config.dock_shape !== 'full';
+  document.body.classList.toggle('shape-pill', pill);
+  document.body.classList.toggle('shape-full', !pill);
+  // Replace mode fits inside the taskbar's own height, which is shorter, so
+  // everything scales down a little.
+  document.body.classList.toggle('compact', DOCK_HEIGHT < 64);
+}
+
+function applyDockHeight(h) {
+  if (h > 0) DOCK_HEIGHT = Math.round(h);
+  document.documentElement.style.setProperty('--dock-h', `${DOCK_HEIGHT}px`);
+  document.documentElement.style.setProperty('--dock-offset', `${DOCK_HEIGHT}px`);
+  applyDockLook();
+}
+
+async function setTaskbarMode(mode) {
+  config.taskbar_mode = mode;
+  config.replace_taskbar = true;
+  saveConfigSoon();
+  try {
+    applyDockHeight(await invoke('set_taskbar_mode', { mode }));
+  } catch (e) {
+    console.error('set_taskbar_mode failed', e);
+  }
+  lastPillWidth = 0;
+  await resizeForPanels();
 }
 
 async function setDockEdge(edge) {
@@ -1450,8 +1545,7 @@ async function setDockEdge(edge) {
 
   // The base height Rust sized this window to.
   try {
-    const h = await invoke('get_dock_height');
-    if (h > 0) DOCK_HEIGHT = Math.round(h);
+    DOCK_HEIGHT = Math.round(await invoke('get_dock_height')) || DOCK_HEIGHT;
   } catch (e) {
     // Keep the fallback.
   }
@@ -1464,6 +1558,8 @@ async function setDockEdge(edge) {
   applyDockLook();
   applyWidgetLayout();
   renderApps();
+  // Floating mode: shrink the window to the pill once layout has settled.
+  setTimeout(resizeForPanels, 300);
   renderTodoList();
   renderTodoCount();
   renderPomo();

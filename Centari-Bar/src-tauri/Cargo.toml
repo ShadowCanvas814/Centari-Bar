@@ -25,7 +25,7 @@ arboard = "3"
 # (Media_Control) and initializing the COM apartment that WinRT call needs
 # (Win32_System_Com).
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Foundation", "Media_Control", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+windows = { version = "0.62", features = ["Foundation", "Media_Control", "Storage_Streams", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 
 # Keep release builds small and fast: strip symbols, trim a little more time
 # off startup by not unwinding on panic (the whole process just exits).

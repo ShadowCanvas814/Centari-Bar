@@ -19,32 +19,30 @@ use tauri::{Manager, State, WebviewWindow};
 /// window for panels without the frontend needing any window-API access.
 struct DockState(Mutex<u32>);
 
-/// Sizes and positions the dock to exactly cover the real Windows taskbar's
-/// spot — full screen width, flush with the bottom edge, same height as the
-/// real thing — so that hiding the real taskbar (see `taskbar::hide`, called
-/// right after this in `setup`) reads as "replaced" rather than leaving a
-/// gap or a mismatched floating bar. Call this BEFORE hiding the real
-/// taskbar: it reads that taskbar's own height to match it exactly, which
-/// only works while it's still there to measure.
-fn position_dock(window: &WebviewWindow) {
+/// Sizes and positions the dock for the given taskbar mode.
+///
+/// * "replace" — exactly the real taskbar's measured height, full width,
+///   flush with the edge, so the dock sits in the strip Windows already
+///   reserved and never overlaps an app. (Measured, not hardcoded, so it
+///   copes with any DPI scale or taskbar-size setting.)
+/// * "floating" — a taller 72px window; the pill floats inside it and apps
+///   use the whole screen (see `taskbar::floating_on`).
+///
+/// Call this BEFORE hiding the real taskbar on first run: it reads that
+/// taskbar's height to match it.
+fn position_dock(window: &WebviewWindow, mode: &str) {
     let Ok(Some(monitor)) = window.primary_monitor() else {
         return;
     };
     let screen = monitor.size();
     let scale = monitor.scale_factor();
 
-    // Matching the real taskbar's measured height (rather than a hardcoded
-    // number) covers different DPI scales and Windows' own "taskbar size"
-    // setting. 48 logical pixels is Windows' long-standing default, used
-    // only as a fallback if the real taskbar can't be found at all (e.g.
-    // this build somehow runs on a non-Windows OS).
-    // The real taskbar is hidden anyway, so the window is allowed to be
-    // taller than it (72 logical px minimum) to fit the tile-style dock.
-    let min_height = (72.0 * scale) as u32;
-    let height = taskbar::rect()
-        .map(|(_, _, _, h)| h as u32)
-        .unwrap_or(min_height)
-        .max(min_height);
+    let fallback = (48.0 * scale) as u32;
+    let height = if mode == "floating" {
+        (72.0 * scale) as u32
+    } else {
+        taskbar::rect().map(|(_, _, _, h)| h as u32).unwrap_or(fallback)
+    };
 
     if let Some(state) = window.try_state::<DockState>() {
         *state.0.lock().unwrap() = height;
@@ -56,16 +54,43 @@ fn position_dock(window: &WebviewWindow) {
     let _ = window.set_position(tauri::PhysicalPosition::new(0, y));
 }
 
+/// Hides the real taskbar, and in floating mode also frees its strip.
+fn apply_taskbar_mode(window: &WebviewWindow, mode: &str) {
+    taskbar::hide();
+    if mode == "floating" {
+        if let Ok(Some(monitor)) = window.primary_monitor() {
+            let s = monitor.size();
+            taskbar::floating_on((0, 0, s.width as i32, s.height as i32));
+        }
+    } else {
+        taskbar::floating_off();
+    }
+}
+
+/// Switches between "replace" and "floating" live. Returns the dock's new
+/// base height in logical pixels so the UI can re-fit itself.
+#[tauri::command]
+fn set_taskbar_mode(window: WebviewWindow, state: State<DockState>, mode: String) -> f64 {
+    // Measure first (the hidden taskbar still reports its size), then apply.
+    position_dock(&window, &mode);
+    apply_taskbar_mode(&window, &mode);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    *state.0.lock().unwrap() as f64 / scale
+}
+
 /// Grows the dock window to fit an open panel (or shrinks it back with
-/// `panel_height_logical = 0`), keeping the docked edge fixed. Done in Rust
-/// because the JS window API has no primary-monitor getter on the window
-/// object, which is what made the Settings button appear to do nothing.
+/// `panel_height_logical = 0`), keeping the docked edge fixed.
+///
+/// `width_logical`: in floating mode the window is only as wide as the pill
+/// (centred) so the empty space beside it never blocks clicks on the apps
+/// underneath; pass 0 (replace mode) for full screen width.
 #[tauri::command]
 fn resize_dock(
     window: WebviewWindow,
     state: State<DockState>,
     panel_height_logical: f64,
     edge: String,
+    width_logical: Option<f64>,
 ) -> Result<(), String> {
     let monitor = window
         .primary_monitor()
@@ -76,12 +101,18 @@ fn resize_dock(
     let base = *state.0.lock().unwrap();
     let total = base + (panel_height_logical * scale).round() as u32;
 
+    let width = match width_logical {
+        Some(w) if w > 0.0 => ((w * scale).round() as u32).clamp(1, screen.width),
+        _ => screen.width,
+    };
+    let x = ((screen.width - width) / 2) as i32;
+
     window
-        .set_size(tauri::PhysicalSize::new(screen.width, total))
+        .set_size(tauri::PhysicalSize::new(width, total))
         .map_err(|e| e.to_string())?;
     let y = if edge == "top" { 0 } else { screen.height as i32 - total as i32 };
     window
-        .set_position(tauri::PhysicalPosition::new(0, y))
+        .set_position(tauri::PhysicalPosition::new(x, y))
         .map_err(|e| e.to_string())
 }
 
@@ -108,6 +139,7 @@ fn main() {
             apps::resolve_apps,
             apps::get_running_apps,
             resize_dock,
+            set_taskbar_mode,
             get_dock_height,
             taskbar::hide_real_taskbar,
             taskbar::show_real_taskbar,
@@ -133,12 +165,10 @@ fn main() {
 
             // Measure + match the real taskbar's size BEFORE hiding it —
             // see position_dock's own comment for why the order matters.
-            position_dock(&window);
-
             let cfg = config::load_config();
-            if cfg.replace_taskbar {
-                taskbar::hide();
-            }
+            position_dock(&window, &cfg.taskbar_mode);
+            apply_taskbar_mode(&window, &cfg.taskbar_mode);
+            taskbar::spawn_watcher();
 
             window.show()?;
 

@@ -1,1 +1,0 @@
-["\\\\?\\C:\\Users\\toby\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\tauri-2.13.0\\scripts\\bundle.global.js","\\\\?\\C:\\Users\\toby\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\tauri-plugin-dialog-2.9.0\\api-iife.js"]

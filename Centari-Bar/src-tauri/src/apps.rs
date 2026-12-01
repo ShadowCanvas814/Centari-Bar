@@ -93,7 +93,7 @@ fn collect_shortcuts(
 /// Settings panel can offer a clickable list instead of a file dialog.
 /// Pinning stores the `.lnk` path, which `launch_app` already follows.
 #[tauri::command]
-pub fn scan_apps() -> Vec<InstalledApp> {
+pub async fn scan_apps() -> Vec<InstalledApp> {
     let mut found = std::collections::BTreeMap::new();
     let mut roots: Vec<std::path::PathBuf> = vec![];
 

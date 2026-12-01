@@ -90,16 +90,16 @@ pub fn volume_up() -> Result<(), String> {
 /// (SendKeys char codes 176 = next track, 177 = previous, 179 = play/pause),
 /// so they work for any app that reports to Windows' media session.
 #[tauri::command]
-pub fn media_next() -> Result<(), String> {
+pub async fn media_next() -> Result<(), String> {
     send_media_key(176)
 }
 
 #[tauri::command]
-pub fn media_prev() -> Result<(), String> {
+pub async fn media_prev() -> Result<(), String> {
     send_media_key(177)
 }
 
 #[tauri::command]
-pub fn media_play_pause() -> Result<(), String> {
+pub async fn media_play_pause() -> Result<(), String> {
     send_media_key(179)
 }
