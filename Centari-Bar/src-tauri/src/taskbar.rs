@@ -55,6 +55,12 @@ type Area = (i32, i32, i32, i32); // left, top, right, bottom
 static FLOATING: AtomicBool = AtomicBool::new(false);
 static TARGET: Mutex<Option<Area>> = Mutex::new(None);
 static ORIGINAL: Mutex<Option<Area>> = Mutex::new(None);
+/// What Windows actually reported right after we set the work area. It
+/// doesn't always hand back exactly the rectangle we asked for, and
+/// comparing against OUR rectangle instead of this is what made the watcher
+/// think something had changed every 2 seconds and re-apply it — which
+/// makes every maximized window visibly resize, over and over.
+static APPLIED: Mutex<Option<Area>> = Mutex::new(None);
 
 #[cfg(target_os = "windows")]
 fn get_work_area() -> Option<Area> {
@@ -84,30 +90,49 @@ pub fn floating_on(full: Area) {
     *TARGET.lock().unwrap() = Some(full);
     FLOATING.store(true, Ordering::SeqCst);
     hide();
-    set_work_area(full);
+    apply_work_area(full);
+}
+
+/// Sets the work area (which makes Windows re-lay-out every maximized
+/// window) and records what it ended up as.
+fn apply_work_area(a: Area) {
+    set_work_area(a);
+    *APPLIED.lock().unwrap() = get_work_area();
 }
 
 /// Leaves floating mode and puts the original work area back.
 pub fn floating_off() {
     FLOATING.store(false, Ordering::SeqCst);
+    *APPLIED.lock().unwrap() = None;
     if let Some(original) = ORIGINAL.lock().unwrap().take() {
         set_work_area(original);
     }
 }
 
-/// Background thread that keeps floating mode in force (Explorer can
-/// restart, or reset the work area on a display change).
+/// Background thread that keeps floating mode in force if Explorer
+/// restarts or resets the work area behind our back. It only acts when the
+/// work area is different from BOTH what we asked for and what Windows
+/// reported after we set it — and at most once every 15 seconds — so in
+/// normal use it does nothing at all.
 pub fn spawn_watcher() {
-    std::thread::spawn(|| loop {
-        std::thread::sleep(std::time::Duration::from_secs(2));
-        if !FLOATING.load(Ordering::SeqCst) {
-            continue;
-        }
-        hide();
-        let target = *TARGET.lock().unwrap();
-        if let Some(t) = target {
-            if get_work_area() != Some(t) {
-                set_work_area(t);
+    std::thread::spawn(|| {
+        let mut last_fix: Option<std::time::Instant> = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if !FLOATING.load(Ordering::SeqCst) {
+                continue;
+            }
+            hide(); // a no-op unless the taskbar has reappeared
+            let target = *TARGET.lock().unwrap();
+            let applied = *APPLIED.lock().unwrap();
+            let current = get_work_area();
+            if let Some(t) = target {
+                let drifted = current != applied && current != Some(t);
+                let cooled = last_fix.map(|at| at.elapsed().as_secs() >= 15).unwrap_or(true);
+                if drifted && cooled {
+                    apply_work_area(t);
+                    last_fix = Some(std::time::Instant::now());
+                }
             }
         }
     });
@@ -130,7 +155,7 @@ mod platform {
     use windows::core::w;
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GetWindowRect, ShowWindow, SystemParametersInfoW, SPIF_SENDCHANGE,
+        FindWindowW, GetWindowRect, IsWindowVisible, ShowWindow, SystemParametersInfoW, SPIF_SENDCHANGE,
         SPI_GETWORKAREA, SPI_SETWORKAREA, SW_HIDE, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     };
 
@@ -177,7 +202,11 @@ mod platform {
 
     pub fn hide() {
         if let Some(hwnd) = find() {
-            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+            // Only touch it if it's actually showing, so calling this
+            // repeatedly never pokes the shell for no reason.
+            if unsafe { IsWindowVisible(hwnd).as_bool() } {
+                let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+            }
         }
     }
 

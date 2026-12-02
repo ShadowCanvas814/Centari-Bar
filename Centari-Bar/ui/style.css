@@ -712,7 +712,7 @@ body.style-white .settings-input, body.style-white .todo-new input, body.style-w
 /* [hidden] must win over .panel's display:flex, and the gear needs an
    explicit order so it stays last (widgets get inline order 0..n). */
 .panel[hidden] { display: none; }
-.dock .settings-btn { order: 999; }
+.dock .settings-btn { order: 100000; }
 
 /* =====================================================================
    Widget gallery window (the gear), edit mode, drag and drop, app icons
@@ -1051,3 +1051,101 @@ body.compact .app-img { width: 26px !important; height: 26px !important; }
 body.compact .app-icon.running::after { bottom: 2px; width: 4px; height: 4px; margin-left: -2px; }
 body.compact .dock .settings-btn { width: 36px; border-radius: 12px; }
 body.compact .rm-badge { width: 16px; height: 16px; line-height: 15px; font-size: 12px; top: -4px; right: -4px; }
+
+/* =====================================================================
+   Per-app tiles, the "running" line, Start button, right-click menu
+   ===================================================================== */
+.dock .widget.widget-app, .gprev .widget.widget-app, .drag-ghost .widget.widget-app {
+  position: relative;
+  width: 54px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  cursor: pointer;
+}
+.widget-app:hover { transform: translateY(-3px); }
+body.editing .widget-app:hover { transform: none; }
+
+/* Open apps: a short line under the icon; the one in front is longer and
+   coloured — like Windows 11. */
+.widget-app.running::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 9px;
+  height: 3px;
+  margin-left: -4.5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.7);
+  transition: width 0.2s ease, margin-left 0.2s ease, background 0.2s ease;
+  pointer-events: none;
+}
+.widget-app.running.active::after {
+  width: 20px;
+  margin-left: -10px;
+  background: #4da3ff;
+  box-shadow: 0 0 7px rgba(77, 163, 255, 0.65);
+}
+body.style-white .widget-app.running::after { background: rgba(0, 0, 0, 0.45); }
+body.style-white .widget-app.running.active::after { background: #1f6bff; }
+.gprev .widget-app::after, .drag-ghost .widget-app::after { display: none; }
+
+/* Start button */
+.dock .widget.widget-start, .gprev .widget.widget-start, .drag-ghost .widget.widget-start {
+  padding: 0;
+  width: 50px;
+  justify-content: center;
+}
+.start-btn {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+  color: #4da3ff;
+  cursor: pointer;
+  border-radius: 14px;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+.start-btn:hover { color: #7cc0ff; transform: scale(1.1); }
+.start-btn:active { transform: scale(0.94); }
+body.style-white .start-btn { color: #1f6bff; }
+
+/* right-click menu */
+.ctx-menu {
+  position: fixed;
+  z-index: 200;
+  bottom: calc(var(--dock-offset, 72px) + 8px);
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--panel-bg);
+  border: 1px solid var(--dock-border);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  backdrop-filter: blur(30px);
+}
+.ctx-menu[hidden] { display: none; }
+body.dock-top .ctx-menu { bottom: auto; top: calc(var(--dock-offset, 72px) + 8px); }
+.ctx-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 11px;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ctx-menu button:hover { background: var(--hover); }
+
+/* compact (Replace-taskbar mode) */
+body.compact .dock .widget.widget-app { width: 42px; }
+body.compact .dock .widget.widget-start { width: 40px; }
+body.compact .start-btn svg { width: 17px; height: 17px; }
+body.compact .widget-app.running::after { bottom: 2px; }

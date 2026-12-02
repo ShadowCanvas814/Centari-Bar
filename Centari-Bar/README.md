@@ -30,9 +30,15 @@ other project; it's an independent implementation of the same *kind* of app.
   of free IP-geolocation services, the forecast is from Open-Meteo; you can
   also pick a city in Settings)
 - World clock (second timezone, set its IANA name in Settings)
-- Pinned app launcher — real app icons, plus a dot under each app that is
-  currently running. The "+" (dock or gallery) lists installed apps scanned
-  from the Start Menu; "Browse for a file…" is still there
+- Apps work like the Windows taskbar. Every pinned app is its own tile
+  with its real icon; drag them individually, reorder them, or drag one off
+  the bar to unpin. Clicking an app brings its existing window forward
+  (minimizes it if it's already in front, cycles if there are several) and
+  only launches it if nothing is open. Open apps that aren't pinned get a
+  temporary tile that disappears when their window closes. A line under a
+  tile means the app is open; a longer coloured line means it's in front.
+  Right-click a tile for Pin/Unpin, Open new window and Close window.
+- Start button (a widget — drag it wherever you like)
 - **Now playing** — real media info (title/artist/playing state and the album
   cover) read from Windows' own media-session API, not a stub. The cover is
   fetched once per track; the play button shows play or pause to match.
@@ -105,6 +111,16 @@ current weather; the agenda tile shows the next event; Now Playing has
 previous / play-pause / next. Wallpaper handling is unchanged (the window is
 still transparent, so the glass is a tinted gradient over your own wallpaper,
 not a live blur of it).
+
+## How "open apps" works
+
+`openwin.rs` walks the window list (`GetTopWindow` / `GetWindow`) and keeps
+the windows the taskbar would give a button to: visible, not cloaked (which
+hides suspended Store apps and other virtual desktops), titled, not a tool
+window, not owned by another window. Store apps are hosted by
+`ApplicationFrameHost.exe`, so for those the real program is read from the
+child `CoreWindow`. Windows are grouped by their exe's file name and matched
+to pinned apps by the exe behind each shortcut. It refreshes every 1.5s.
 
 ## How the app icons work
 

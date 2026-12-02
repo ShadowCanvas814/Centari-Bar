@@ -97,6 +97,7 @@ fn default_true() -> bool {
 /// config instead of silently never showing newly added widgets.
 fn all_widget_ids() -> Vec<String> {
     [
+        "start",
         "clock",
         "now_playing",
         "system",
@@ -107,7 +108,6 @@ fn all_widget_ids() -> Vec<String> {
         "uptime",
         "weather",
         "world_clock",
-        "pinned_apps",
         "search",
         "screenshot",
         "todo",
@@ -127,7 +127,7 @@ fn all_widget_ids() -> Vec<String> {
 /// up in Settings to turn on, just not pre-enabled — 17 widgets all running
 /// at once by default would make for a cluttered first impression.
 fn default_enabled_widgets() -> Vec<String> {
-    ["clock", "now_playing", "system", "battery", "pinned_apps", "agenda", "weather"]
+    ["start", "clock", "now_playing", "system", "battery", "agenda", "weather"]
         .iter()
         .map(|s| s.to_string())
         .collect()

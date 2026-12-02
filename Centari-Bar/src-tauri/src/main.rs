@@ -5,6 +5,7 @@ mod apps;
 mod clipboard;
 mod config;
 mod media;
+mod openwin;
 mod power;
 mod system;
 mod taskbar;
@@ -107,10 +108,35 @@ fn resize_dock(
     };
     let x = ((screen.width - width) / 2) as i32;
 
+    let y = if edge == "top" { 0 } else { screen.height as i32 - total as i32 };
+
+    // Nothing to do if it's already exactly there (stops needless redraws).
+    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+        if pos.x == x && pos.y == y && size.width == width && size.height == total {
+            return Ok(());
+        }
+    }
+
+    // Size and position in ONE call. Doing them separately made the window
+    // briefly sit in the wrong place, which showed as a flash whenever a
+    // menu or panel opened.
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+        if let Ok(h) = window.hwnd() {
+            let hwnd = HWND(h.0 as *mut std::ffi::c_void);
+            return unsafe {
+                SetWindowPos(hwnd, None, x, y, width as i32, total as i32, SWP_NOZORDER | SWP_NOACTIVATE)
+            }
+            .map_err(|e| e.to_string());
+        }
+    }
     window
         .set_size(tauri::PhysicalSize::new(width, total))
         .map_err(|e| e.to_string())?;
-    let y = if edge == "top" { 0 } else { screen.height as i32 - total as i32 };
     window
         .set_position(tauri::PhysicalPosition::new(x, y))
         .map_err(|e| e.to_string())
@@ -138,6 +164,11 @@ fn main() {
             apps::scan_apps,
             apps::resolve_apps,
             apps::get_running_apps,
+            openwin::list_windows,
+            openwin::activate_window,
+            openwin::minimize_window,
+            openwin::close_window,
+            openwin::open_start_menu,
             resize_dock,
             set_taskbar_mode,
             get_dock_height,
@@ -169,6 +200,7 @@ fn main() {
             position_dock(&window, &cfg.taskbar_mode);
             apply_taskbar_mode(&window, &cfg.taskbar_mode);
             taskbar::spawn_watcher();
+            openwin::spawn_start_watcher();
 
             window.show()?;
 

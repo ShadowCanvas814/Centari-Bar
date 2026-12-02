@@ -127,7 +127,7 @@ pub struct AppInfo {
 fn icon_cache_dir() -> PathBuf {
     let mut dir = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
     dir.push("centari-bar");
-    dir.push("icons");
+    dir.push("icons-v2"); // v2: old cache could hold mixed-up icons
     let _ = fs::create_dir_all(&dir);
     dir
 }
@@ -184,9 +184,15 @@ for ($i = 0; $i -lt $paths.Count; $i++) {
 #[cfg(target_os = "windows")]
 fn extract_with_powershell(paths: &[String]) -> Vec<(usize, String, String)> {
     use std::os::windows::process::CommandExt;
+    // Every run gets its OWN temp files. Several batches can be in flight at
+    // once (pinned apps + newly opened apps), and sharing one file let them
+    // overwrite each other, which gave apps each other's icons.
+    static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = RUN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let tag = format!("{}-{}", std::process::id(), n);
     let tmp = std::env::temp_dir();
-    let list = tmp.join("centari-icon-list.txt");
-    let script = tmp.join("centari-icon-extract.ps1");
+    let list = tmp.join(format!("centari-icon-list-{tag}.txt"));
+    let script = tmp.join(format!("centari-icon-extract-{tag}.ps1"));
     if fs::write(&list, paths.join("\n")).is_err() || fs::write(&script, ICON_SCRIPT).is_err() {
         return vec![];
     }
@@ -196,6 +202,8 @@ fn extract_with_powershell(paths: &[String]) -> Vec<(usize, String, String)> {
         .arg(&list)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW: no console flash
         .output();
+    let _ = fs::remove_file(&list);
+    let _ = fs::remove_file(&script);
     let Ok(out) = out else { return vec![] };
     String::from_utf8_lossy(&out.stdout)
         .lines()

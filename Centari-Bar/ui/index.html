@@ -9,6 +9,12 @@
 <body>
   <div id="dock" class="dock">
 
+    <section class="widget widget-start" id="w-start" data-widget="start">
+      <button class="start-btn" id="start-btn" title="Start">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="3" y="3" width="8.4" height="8.4" rx="1"/><rect x="12.6" y="3" width="8.4" height="8.4" rx="1"/><rect x="3" y="12.6" width="8.4" height="8.4" rx="1"/><rect x="12.6" y="12.6" width="8.4" height="8.4" rx="1"/></svg>
+      </button>
+    </section>
+
     <section class="widget" id="w-clock" data-widget="clock">
       <div class="clock-left">
         <span class="clock-day" id="clock-day">MONDAY</span>
@@ -83,11 +89,6 @@
     <section class="widget" id="w-world-clock" data-widget="world_clock">
       <span class="clock-time" id="world-clock-time" style="font-size:13px">--:--</span>
       <span class="clock-date" id="world-clock-tz">--</span>
-    </section>
-
-    <section class="widget widget-apps" id="w-apps" data-widget="pinned_apps">
-      <div class="apps-row" id="apps-row"></div>
-      <button class="app-add" id="app-add" title="Pin an app">+</button>
     </section>
 
     <section class="widget widget-search" id="w-search" data-widget="search">
@@ -181,6 +182,8 @@
     <div class="panel-header">Notes <button class="panel-close" data-close="notes-panel">✕</button></div>
     <textarea class="notes-area" id="notes-area" placeholder="Jot something down…"></textarea>
   </div>
+
+  <div class="ctx-menu" id="ctx-menu" hidden></div>
 
   <!-- Widget gallery + settings (the gear opens this) -->
   <div class="gallery" id="gallery" hidden>

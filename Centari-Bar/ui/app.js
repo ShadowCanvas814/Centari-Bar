@@ -252,12 +252,18 @@ async function searchCity(q) {
 
 
 // ---------------------------------------------------------------------
-// Pinned apps — real icons (extracted + cached by the Rust side) and a
-// "running" dot, based on whether the app's exe is in the process list.
+// Apps, modelled on the Windows taskbar:
+//  * every pinned app is its own tile on the bar (drag them individually);
+//  * clicking one brings its EXISTING window forward (or minimizes it if
+//    it's already in front) — it only launches the app when nothing is open;
+//  * an app that isn't pinned still gets a tile while it has a window open,
+//    and the tile disappears when the window closes;
+//  * a line under the tile means "open" (longer + coloured = in front).
+// Window info comes from the Rust side (openwin.rs).
 // ---------------------------------------------------------------------
 const appIcons = {};   // path -> data: URL ('' if none could be extracted)
 const appTargets = {}; // path -> real exe path behind a .lnk
-let runningNames = new Set();
+let openWindows = [];  // from list_windows, topmost first
 
 function appGlyph(app) {
   return app.icon_glyph || app.name.slice(0, 1).toUpperCase();
@@ -271,6 +277,36 @@ function appHue(name) {
 
 function exeName(p) {
   return (p || '').split(/[\\/]/).pop().toLowerCase();
+}
+
+// "chrome.exe" -> "chrome.exe", "foo.lnk" -> '' (not something a window can match)
+function exeKey(p) {
+  const n = exeName(p);
+  return n.endsWith('.exe') ? n : '';
+}
+
+function hashStr(s) {
+  let h = 5381;
+  for (const c of s.toLowerCase()) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  return h.toString(36);
+}
+
+// A short, selector-safe id for a pinned app's bar tile.
+function appId(app) {
+  return 'app:' + hashStr(app.path);
+}
+
+function appKey(app) {
+  return exeKey(appTargets[app.path] || app.path);
+}
+
+function windowsFor(key) {
+  return key ? openWindows.filter((w) => exeKey(w.exe) === key) : [];
+}
+
+function prettyName(exePath) {
+  const stem = exeName(exePath).replace(/\.exe$/, '');
+  return stem ? stem.charAt(0).toUpperCase() + stem.slice(1) : 'App';
 }
 
 // The real icon if we have one, otherwise a coloured letter badge.
@@ -293,79 +329,294 @@ function makeAppIcon(app, px = 34) {
   return g;
 }
 
+const infoPending = new Map(); // path -> promise while a lookup is running
+
 async function loadAppInfo(paths) {
-  const need = paths.filter((p) => !(p in appTargets));
-  if (!need.length) return;
-  try {
-    const info = await invoke('resolve_apps', { paths: need });
-    for (const [p, i] of Object.entries(info)) {
-      appIcons[p] = i.icon;
-      appTargets[p] = i.target;
+  const need = paths.filter((p) => !(p in appTargets) && !infoPending.has(p));
+  if (need.length) {
+    const job = (async () => {
+      try {
+        const info = await invoke('resolve_apps', { paths: need });
+        for (const [p, i] of Object.entries(info)) {
+          appIcons[p] = i.icon;
+          appTargets[p] = i.target;
+        }
+      } catch (e) {
+        // No icons this time; letter badges still work.
+      } finally {
+        need.forEach((p) => infoPending.delete(p));
+      }
+    })();
+    need.forEach((p) => infoPending.set(p, job));
+  }
+  // Wait for anything already being looked up for these paths, too.
+  await Promise.all(paths.map((p) => infoPending.get(p)).filter(Boolean));
+}
+
+function makeAppTile(app, extra = false) {
+  const el = document.createElement('section');
+  el.className = 'widget widget-app' + (extra ? ' running-extra' : '');
+  if (!extra) el.dataset.widget = appId(app);
+  el._app = app;
+  el.title = app.name;
+  el.appendChild(makeAppIcon(app));
+  el.addEventListener('click', () => onAppClick(app));
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (document.body.classList.contains('editing')) return;
+    showAppMenu(el, app);
+  });
+  return el;
+}
+
+// Makes sure there's exactly one bar tile per pinned app.
+function ensureAppTiles() {
+  const dock = document.getElementById('dock');
+  const gear = document.getElementById('settings-btn');
+  const want = new Set(config.pinned_apps.map(appId));
+  dock.querySelectorAll('.widget-app[data-widget]').forEach((el) => {
+    if (!want.has(el.dataset.widget)) el.remove();
+  });
+  for (const app of config.pinned_apps) {
+    const id = appId(app);
+    if (!dock.querySelector(`.widget-app[data-widget="${id}"]`)) {
+      dock.insertBefore(makeAppTile(app), gear);
     }
-  } catch (e) {
-    // No icons this time; letter badges still work.
   }
 }
 
-function isRunning(app) {
-  const exe = exeName(appTargets[app.path] || app.path);
-  return exe.endsWith('.exe') && runningNames.has(exe);
-}
-
-function renderApps() {
-  const row = document.getElementById('apps-row');
-  row.innerHTML = '';
-  config.pinned_apps.forEach((app) => {
-    const el = document.createElement('div');
-    el.className = 'app-icon' + (isRunning(app) ? ' running' : '');
-    el.title = app.name;
-    el.appendChild(makeAppIcon(app));
-    el.addEventListener('click', () => {
-      if (document.body.classList.contains('editing')) return;
-      invoke('launch_app', { path: app.path });
-    });
-    row.appendChild(el);
+// Swap letter badges for real icons once they've loaded.
+function refreshAppIcons() {
+  document.querySelectorAll('.widget-app').forEach((el) => {
+    const app = el._app;
+    if (!app) return;
+    const old = el.querySelector('.app-img, .app-glyph');
+    if (old) el.replaceChild(makeAppIcon(app), old);
   });
 }
 
+// Runs after layout changes: running/extra tiles sit right after the last
+// pinned app, like the Windows taskbar.
+function positionExtras() {
+  let last = -1;
+  config.widget_order.forEach((id, i) => {
+    if (id.startsWith('app:') && config.enabled_widgets.includes(id)) last = i;
+  });
+  const base = last >= 0 ? last * 100 + 10 : 99000;
+  document.querySelectorAll('#dock .running-extra').forEach((el, k) => {
+    el.style.order = base + k;
+  });
+}
+
+function syncRunning() {
+  const dock = document.getElementById('dock');
+  const gear = document.getElementById('settings-btn');
+
+  // Pinned tiles: line under the ones that have a window.
+  dock.querySelectorAll('.widget-app[data-widget]').forEach((el) => {
+    const app = el._app;
+    if (!app) return;
+    const wins = windowsFor(appKey(app));
+    el.classList.toggle('running', wins.length > 0);
+    el.classList.toggle('active', wins.some((w) => w.foreground && !w.minimized));
+    el.title = wins.length > 1 ? `${app.name} (${wins.length} windows)` : app.name;
+  });
+
+  // Open apps that aren't pinned get a temporary tile.
+  const pinnedKeys = new Set(config.pinned_apps.map(appKey).filter(Boolean));
+  const groups = new Map();
+  for (const w of openWindows) {
+    const k = exeKey(w.exe);
+    if (!k || pinnedKeys.has(k) || groups.has(k)) continue;
+    groups.set(k, w.exe);
+  }
+  const extras = [...dock.querySelectorAll('.running-extra')];
+  extras.forEach((el) => {
+    if (!groups.has(el.dataset.key)) el.remove();
+  });
+  for (const [k, exe] of groups) {
+    let el = extras.find((e) => e.dataset.key === k && e.isConnected);
+    if (!el) {
+      el = makeAppTile({ name: prettyName(exe), path: exe, icon_glyph: null }, true);
+      el.dataset.key = k;
+      dock.insertBefore(el, gear);
+      loadAppInfo([exe]).then(refreshAppIcons);
+    }
+    const wins = windowsFor(k);
+    el.classList.add('running');
+    el.classList.toggle('active', wins.some((w) => w.foreground && !w.minimized));
+    el.title = wins.length > 1 ? `${el._app.name} (${wins.length} windows)` : el._app.name;
+  }
+  positionExtras();
+}
+
+let runBusy = false;
 async function tickRunning() {
+  if (runBusy) return;
+  runBusy = true;
   try {
-    runningNames = new Set(await invoke('get_running_apps'));
+    openWindows = await invoke('list_windows');
+    syncRunning();
   } catch (e) {
+    // Leave the last known state in place.
+  } finally {
+    runBusy = false;
+  }
+}
+
+async function onAppClick(app) {
+  if (document.body.classList.contains('editing')) return;
+  const wins = windowsFor(appKey(app));
+  if (!wins.length) {
+    invoke('launch_app', { path: app.path });
+    setTimeout(tickRunning, 1200);
     return;
   }
-  const tiles = document.querySelectorAll('#apps-row .app-icon');
-  config.pinned_apps.forEach((app, i) => {
-    if (tiles[i]) tiles[i].classList.toggle('running', isRunning(app));
-  });
+  // One window: bring it forward, or minimize it if it's already in front.
+  // Several: cycle through them.
+  if (wins.length === 1) {
+    const w = wins[0];
+    if (w.foreground && !w.minimized) await invoke('minimize_window', { hwnd: w.hwnd });
+    else await invoke('activate_window', { hwnd: w.hwnd });
+  } else {
+    const front = wins.findIndex((w) => w.foreground && !w.minimized);
+    const next = wins[(front + 1) % wins.length]; // front === -1 -> the first one
+    await invoke('activate_window', { hwnd: next.hwnd });
+  }
+  setTimeout(tickRunning, 250);
 }
 
-async function pinApp(name, path) {
+// ----- pin / unpin -----------------------------------------------------
+function pinAppAt(name, path, index) {
   if (config.pinned_apps.some((a) => a.path === path)) return;
-  config.pinned_apps.push({ name, path, icon_glyph: null });
-  saveConfigSoon();
-  renderApps();
-  await loadAppInfo([path]);
-  renderApps();
+  const app = { name, path, icon_glyph: null };
+  config.pinned_apps.push(app);
+  const ids = barIds();
+  const id = appId(app);
+  if (index == null) {
+    // Default spot: right after the last pinned app, else at the end.
+    let at = ids.length;
+    ids.forEach((x, i) => { if (x.startsWith('app:')) at = i + 1; });
+    index = at;
+  }
+  ids.splice(index, 0, id);
+  ensureAppTiles();
+  setBar(ids);
+  loadAppInfo([path]).then(() => {
+    refreshAppIcons();
+    syncRunning();
+  });
   tickRunning();
-  if (galleryOpen() && galleryView === 'apps') renderGallery();
+  if (galleryOpen() && galleryView === 'apps') renderGalleryBody();
 }
 
 function unpinApp(path) {
+  const id = appId({ path });
   config.pinned_apps = config.pinned_apps.filter((a) => a.path !== path);
-  renderApps();
-  saveConfigSoon();
-  if (galleryOpen() && galleryView === 'apps') renderGallery();
+  config.widget_order = config.widget_order.filter((x) => x !== id);
+  setBar(barIds().filter((x) => x !== id));
+  ensureAppTiles();
+  syncRunning();
+  if (galleryOpen() && galleryView === 'apps') renderGalleryBody();
+}
+
+function unpinById(id) {
+  const app = config.pinned_apps.find((a) => appId(a) === id);
+  if (app) unpinApp(app.path);
 }
 
 async function browseForApp() {
   const path = await invoke('pick_app');
   if (!path) return;
-  await pinApp(path.split(/[\\/]/).pop().replace(/\.(exe|lnk|app)$/i, ''), path);
+  pinAppAt(path.split(/[\\/]/).pop().replace(/\.(exe|lnk|app)$/i, ''), path);
 }
 
-document.getElementById('app-add').addEventListener('click', () => openGallery('apps'));
+// One-time clean-ups for configs saved by older builds.
+function normalizeBar() {
+  const appIds = config.pinned_apps.map(appId);
 
+  // The old single "Apps" tile becomes one tile per pinned app, in place.
+  if (config.widget_order.includes('pinned_apps')) {
+    config.widget_order = config.widget_order.flatMap((x) => (x === 'pinned_apps' ? appIds : [x]));
+    config.enabled_widgets = config.enabled_widgets.flatMap((x) => (x === 'pinned_apps' ? appIds : [x]));
+  }
+  config.enabled_widgets = config.enabled_widgets.filter((x) => x !== 'pinned_apps');
+  config.widget_order = config.widget_order.filter((x) => x !== 'pinned_apps');
+
+  // Every pinned app lives on the bar; drop ids for apps that no longer exist.
+  for (const id of appIds) {
+    if (!config.widget_order.includes(id)) config.widget_order.push(id);
+    if (!config.enabled_widgets.includes(id)) config.enabled_widgets.push(id);
+  }
+  const keep = (x) => !x.startsWith('app:') || appIds.includes(x);
+  config.widget_order = [...new Set(config.widget_order.filter(keep))];
+  config.enabled_widgets = [...new Set(config.enabled_widgets.filter(keep))];
+
+  // The Start button: switched on once, at the front, for existing users.
+  try {
+    if (!localStorage.getItem('centari_start_added')) {
+      if (!config.enabled_widgets.includes('start')) config.enabled_widgets.push('start');
+      config.widget_order = ['start', ...config.widget_order.filter((x) => x !== 'start')];
+      localStorage.setItem('centari_start_added', '1');
+    }
+  } catch (e) {
+    // Storage unavailable: skip the one-time nudge.
+  }
+  saveConfigSoon();
+}
+
+// ----- right-click menu ------------------------------------------------
+let ctxOpen = false;
+
+function closeCtx() {
+  if (!ctxOpen) return;
+  ctxOpen = false;
+  document.getElementById('ctx-menu').setAttribute('hidden', '');
+  resizeForPanels();
+}
+
+function showAppMenu(tile, app) {
+  const wins = windowsFor(appKey(app));
+  const pinned = config.pinned_apps.some((a) => a.path === app.path);
+  const items = [
+    [pinned ? 'Unpin from bar' : 'Pin to bar', () => (pinned ? unpinApp(app.path) : pinAppAt(app.name, app.path))],
+    ['Open new window', () => invoke('launch_app', { path: app.path })],
+  ];
+  if (wins.length) {
+    items.push([
+      wins.length > 1 ? 'Close all windows' : 'Close window',
+      () => {
+        wins.forEach((w) => invoke('close_window', { hwnd: w.hwnd }));
+        setTimeout(tickRunning, 600);
+      },
+    ]);
+  }
+  const menu = document.getElementById('ctx-menu');
+  menu.innerHTML = '';
+  for (const [label, action] of items) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      closeCtx();
+      action();
+    });
+    menu.appendChild(b);
+  }
+  const r = tile.getBoundingClientRect();
+  menu.style.left = `${Math.max(6, Math.min(r.left + r.width / 2 - 90, window.innerWidth - 186))}px`;
+  menu.removeAttribute('hidden');
+  ctxOpen = true;
+  resizeForPanels();
+}
+
+window.addEventListener('blur', closeCtx);
+document.addEventListener('pointerdown', (e) => {
+  if (ctxOpen && !e.target.closest('#ctx-menu')) closeCtx();
+});
+
+document.getElementById('start-btn').addEventListener('click', () => {
+  invoke('open_start_menu');
+});
 
 // ---------------------------------------------------------------------
 // Now playing — backed by get_now_playing (Windows' own media-session
@@ -738,7 +989,7 @@ const WIDGET_META = {
   uptime:      { label: 'Uptime',           cat: 'system' },
   volume:      { label: 'Volume',           cat: 'system' },
   power:       { label: 'Power',            cat: 'system' },
-  pinned_apps: { label: 'Apps',             cat: 'apps' },
+  start:       { label: 'Start button',     cat: 'apps' },
   search:      { label: 'Search',           cat: 'apps' },
   screenshot:  { label: 'Screenshot',       cat: 'apps' },
   clipboard:   { label: 'Clipboard',        cat: 'apps' },
@@ -776,11 +1027,13 @@ function applyWidgetLayout() {
   config.widget_order.forEach((id, index) => {
     const el = document.querySelector(`#dock .widget[data-widget="${id}"]`);
     if (!el) return;
-    // Even numbers, so the drag marker can sit on the odd one between two.
-    el.style.order = index * 2;
+    // Spaced out by 100 so the drag marker and the temporary "running app"
+    // tiles can sit in the gaps between two widgets.
+    el.style.order = index * 100;
     el.style.display = config.enabled_widgets.includes(id) ? '' : 'none';
   });
   syncBadges();
+  positionExtras();
 }
 
 // While the gallery is open the bar is in "edit mode": tiles can be
@@ -797,7 +1050,9 @@ function syncBadges() {
         badge.title = 'Remove from bar';
         badge.addEventListener('click', (e) => {
           e.stopPropagation();
-          setBar(barIds().filter((x) => x !== w.dataset.widget));
+          const wid = w.dataset.widget;
+          if (wid.startsWith('app:')) unpinById(wid);
+          else setBar(barIds().filter((x) => x !== wid));
           if (galleryOpen()) renderGalleryBody();
         });
         w.appendChild(badge);
@@ -812,6 +1067,10 @@ function syncBadges() {
 // previews and the drag ghost. Because it's cloned from the real thing it
 // shows real data.
 function cloneWidget(id) {
+  if (id.startsWith('newapp:')) {
+    const a = (scannedApps || []).find((x) => x.path === id.slice(7));
+    return a ? makeAppTile({ name: a.name, path: a.path, icon_glyph: null }, true) : null;
+  }
   const src = document.querySelector(`#dock .widget[data-widget="${id}"]`);
   if (!src) return null;
   const c = src.cloneNode(true);
@@ -892,7 +1151,7 @@ function updateDrag(ev) {
       marker.className = 'drop-marker';
       $('dock').appendChild(marker);
     }
-    const orderOf = (id) => config.widget_order.indexOf(id) * 2;
+    const orderOf = (id) => config.widget_order.indexOf(id) * 100;
     marker.style.order = idx > 0 ? orderOf(others[idx - 1]) + 1 : others.length ? orderOf(others[0]) - 1 : 0;
   } else {
     $('dock').querySelector('.drop-marker')?.remove();
@@ -908,11 +1167,18 @@ function updateDrag(ev) {
 function endDrag() {
   const { id, from, ghost, srcEl, mode, idx } = drag;
   if (mode === 'bar') {
-    const others = barIds().filter((x) => x !== id);
-    others.splice(idx, 0, id);
-    setBar(others);
+    if (id.startsWith('newapp:')) {
+      // An installed app dropped on the bar: pin it right there.
+      const a = (scannedApps || []).find((x) => x.path === id.slice(7));
+      if (a) pinAppAt(a.name, a.path, idx);
+    } else {
+      const others = barIds().filter((x) => x !== id);
+      others.splice(idx, 0, id);
+      setBar(others);
+    }
   } else if (mode === 'gallery' && from === 'bar') {
-    setBar(barIds().filter((x) => x !== id));
+    if (id.startsWith('app:')) unpinById(id);
+    else setBar(barIds().filter((x) => x !== id));
   }
   ghost.remove();
   srcEl.classList.remove('drag-src');
@@ -1114,10 +1380,14 @@ function section(title) {
 
 function renderAppsView(body) {
   const pinned = section('Pinned to the bar');
+  const hint = document.createElement('div');
+  hint.className = 'g-note-line';
+  hint.textContent = 'Drag an app from the list below onto the bar to pin it where you drop it. Drag a tile off the bar into this window, or use its − badge, to unpin.';
+  pinned.appendChild(hint);
   if (!config.pinned_apps.length) {
     const none = document.createElement('div');
     none.className = 'g-empty';
-    none.textContent = 'Nothing pinned yet — pick an app below.';
+    none.textContent = 'Nothing pinned yet — drag one in from below.';
     pinned.appendChild(none);
   }
   const pg = document.createElement('div');
@@ -1195,10 +1465,16 @@ function renderAppsList() {
     state.className = 'ac-state';
     state.textContent = pinned.has(app.path) ? 'Pinned ✓' : '+ Pin';
     row.append(ic, name, state);
-    row.addEventListener('click', async () => {
-      await pinApp(app.name, app.path);
-      renderAppsList();
-    });
+    if (!pinned.has(app.path)) {
+      // Drag onto the bar to pin it exactly where you drop it, or click to
+      // pin it next to the other apps.
+      row.addEventListener('pointerdown', (e) => startDragWatch(e, 'newapp:' + app.path, 'gallery', row));
+      row.addEventListener('click', () => {
+        if (justDragged) return;
+        pinAppAt(app.name, app.path);
+        renderAppsList();
+      });
+    }
     list.appendChild(row);
   }
 }
@@ -1435,13 +1711,13 @@ function wantedWindowWidth(anyPanel) {
   if (config.taskbar_mode !== 'floating') return 0;
   const d = $('dock');
   const content = Math.ceil(d.scrollWidth + (d.offsetWidth - d.clientWidth)) + 16;
-  const open = galleryOpen() ? 1000 : anyPanel ? 440 : 0;
+  const open = galleryOpen() ? 1000 : anyPanel ? 440 : ctxOpen ? 260 : 0;
   return Math.max(content, open);
 }
 
 async function resizeForPanels() {
   const anyPanel = !!document.querySelector('.panel:not([hidden])');
-  const height = galleryOpen() ? GALLERY_H + 16 : anyPanel ? 360 : 0;
+  const height = galleryOpen() ? GALLERY_H + 16 : anyPanel ? 360 : ctxOpen ? 190 : 0;
   try {
     await invoke('resize_dock', {
       panelHeightLogical: height,
@@ -1476,6 +1752,7 @@ for (const btn of document.querySelectorAll('[data-close]')) {
 
 // Click on the empty transparent area, or press Esc, to dismiss.
 async function dismissAll() {
+  closeCtx();
   document.querySelectorAll('.panel').forEach((p) => p.setAttribute('hidden', ''));
   if (galleryOpen()) {
     $('gallery').setAttribute('hidden', '');
@@ -1555,9 +1832,10 @@ async function setDockEdge(edge) {
   document.body.classList.toggle('dock-top', config.dock_edge === 'top');
   $('notes-area').value = config.notes;
 
+  normalizeBar();
+  ensureAppTiles();
   applyDockLook();
   applyWidgetLayout();
-  renderApps();
   // Floating mode: shrink the window to the pill once layout has settled.
   setTimeout(resizeForPanels, 300);
   renderTodoList();
@@ -1567,10 +1845,10 @@ async function setDockEdge(edge) {
   // Icons arrive a moment later (first run extracts them; after that
   // they come straight from the on-disk cache).
   loadAppInfo(config.pinned_apps.map((a) => a.path)).then(() => {
-    renderApps();
+    refreshAppIcons();
     tickRunning();
   });
-  setInterval(tickRunning, 3000);
+  setInterval(tickRunning, 1500);
 
   tickClock();
   setInterval(tickClock, 1000);
