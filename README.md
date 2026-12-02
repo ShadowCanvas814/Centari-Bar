@@ -1,4 +1,4 @@
-# Centari Bar
+# Centari Bar V1
 
 A free, open-source dock for Windows: pinned apps + live widgets (clock, system
 stats, weather, now playing, to-dos, pomodoro) in a glass bar that replaces
