@@ -21,7 +21,16 @@ async function loadConfig() {
 let saveTimer = null;
 function saveConfigSoon() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => invoke('save_config', { config }), 400);
+  saveTimer = setTimeout(() => {
+    // Tiles for apps that are merely open (ids starting "run:") only exist
+    // while the app does, so they're never written to the config file.
+    const clean = {
+      ...config,
+      widget_order: config.widget_order.filter((x) => !x.startsWith('run:')),
+      enabled_widgets: config.enabled_widgets.filter((x) => !x.startsWith('run:')),
+    };
+    invoke('save_config', { config: clean });
+  }, 400);
 }
 
 // ---------------------------------------------------------------------
@@ -363,6 +372,7 @@ function makeAppTile(app, extra = false) {
   el.addEventListener('click', () => onAppClick(app));
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    e.stopPropagation(); // the dock's own menu is for everything else
     if (document.body.classList.contains('editing')) return;
     showAppMenu(el, app);
   });
@@ -395,17 +405,29 @@ function refreshAppIcons() {
   });
 }
 
-// Runs after layout changes: running/extra tiles sit right after the last
-// pinned app, like the Windows taskbar.
-function positionExtras() {
-  let last = -1;
-  config.widget_order.forEach((id, i) => {
-    if (id.startsWith('app:') && config.enabled_widgets.includes(id)) last = i;
+// Open-but-unpinned apps are real bar items with ids like "run:<hash>", so
+// they can be dragged anywhere, exactly like pinned ones. A newly opened app
+// appears after the last app tile (like the Windows taskbar) and vanishes,
+// along with its slot, when its window closes.
+function runId(key) {
+  return 'run:' + hashStr(key);
+}
+
+function addRunId(id) {
+  if (config.widget_order.includes(id)) return;
+  const on = (x) => config.enabled_widgets.includes(x);
+  let at = -1;
+  config.widget_order.forEach((x, i) => {
+    if ((x.startsWith('app:') || x.startsWith('run:')) && on(x)) at = i;
   });
-  const base = last >= 0 ? last * 100 + 10 : 99000;
-  document.querySelectorAll('#dock .running-extra').forEach((el, k) => {
-    el.style.order = base + k;
-  });
+  if (at === -1) config.widget_order.forEach((x, i) => { if (on(x)) at = i; });
+  config.widget_order.splice(at + 1, 0, id);
+  config.enabled_widgets.push(id);
+}
+
+function removeRunId(id) {
+  config.widget_order = config.widget_order.filter((x) => x !== id);
+  config.enabled_widgets = config.enabled_widgets.filter((x) => x !== id);
 }
 
 function syncRunning() {
@@ -431,15 +453,23 @@ function syncRunning() {
     groups.set(k, w.exe);
   }
   const extras = [...dock.querySelectorAll('.running-extra')];
+  let layoutChanged = false;
   extras.forEach((el) => {
-    if (!groups.has(el.dataset.key)) el.remove();
+    if (!groups.has(el.dataset.key)) {
+      removeRunId(el.dataset.widget);
+      el.remove();
+      layoutChanged = true;
+    }
   });
   for (const [k, exe] of groups) {
     let el = extras.find((e) => e.dataset.key === k && e.isConnected);
     if (!el) {
       el = makeAppTile({ name: prettyName(exe), path: exe, icon_glyph: null }, true);
       el.dataset.key = k;
+      el.dataset.widget = runId(k);
       dock.insertBefore(el, gear);
+      addRunId(el.dataset.widget);
+      layoutChanged = true;
       loadAppInfo([exe]).then(refreshAppIcons);
     }
     const wins = windowsFor(k);
@@ -447,7 +477,7 @@ function syncRunning() {
     el.classList.toggle('active', wins.some((w) => w.foreground && !w.minimized));
     el.title = wins.length > 1 ? `${el._app.name} (${wins.length} windows)` : el._app.name;
   }
-  positionExtras();
+  if (layoutChanged) applyWidgetLayout();
 }
 
 let runBusy = false;
@@ -465,7 +495,7 @@ async function tickRunning() {
 }
 
 async function onAppClick(app) {
-  if (document.body.classList.contains('editing')) return;
+  if (justDragged || document.body.classList.contains('editing')) return;
   const wins = windowsFor(appKey(app));
   if (!wins.length) {
     invoke('launch_app', { path: app.path });
@@ -551,6 +581,8 @@ function normalizeBar() {
   const keep = (x) => !x.startsWith('app:') || appIds.includes(x);
   config.widget_order = [...new Set(config.widget_order.filter(keep))];
   config.enabled_widgets = [...new Set(config.enabled_widgets.filter(keep))];
+  config.widget_order = config.widget_order.filter((x) => !x.startsWith('run:'));
+  config.enabled_widgets = config.enabled_widgets.filter((x) => !x.startsWith('run:'));
 
   // The Start button: switched on once, at the front, for existing users.
   try {
@@ -575,11 +607,50 @@ function closeCtx() {
   resizeForPanels();
 }
 
+// items: [label, action, {danger}] or null for a divider.
+function openCtxMenu(items, anchorX) {
+  const menu = document.getElementById('ctx-menu');
+  menu.innerHTML = '';
+  for (const item of items) {
+    if (!item) {
+      const sep = document.createElement('div');
+      sep.className = 'ctx-sep';
+      menu.appendChild(sep);
+      continue;
+    }
+    const [label, action, opts] = item;
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (opts && opts.danger) b.className = 'danger';
+    b.addEventListener('click', () => {
+      closeCtx();
+      action();
+    });
+    menu.appendChild(b);
+  }
+  menu.style.left = `${Math.max(6, Math.min(anchorX - 92, window.innerWidth - 194))}px`;
+  menu.removeAttribute('hidden');
+  ctxOpen = true;
+  resizeForPanels();
+}
+
+// An open app that isn't pinned becomes a pinned one right where it is.
+function pinRunning(tile, app) {
+  const rid = tile.dataset.widget;
+  const at = barIds().indexOf(rid);
+  removeRunId(rid);
+  pinAppAt(app.name, app.path, at < 0 ? undefined : at);
+}
+
 function showAppMenu(tile, app) {
   const wins = windowsFor(appKey(app));
+  const extra = tile.classList.contains('running-extra');
   const pinned = config.pinned_apps.some((a) => a.path === app.path);
   const items = [
-    [pinned ? 'Unpin from bar' : 'Pin to bar', () => (pinned ? unpinApp(app.path) : pinAppAt(app.name, app.path))],
+    [
+      pinned ? 'Unpin from bar' : 'Pin to bar',
+      () => (pinned ? unpinApp(app.path) : extra ? pinRunning(tile, app) : pinAppAt(app.name, app.path)),
+    ],
     ['Open new window', () => invoke('launch_app', { path: app.path })],
   ];
   if (wins.length) {
@@ -591,23 +662,39 @@ function showAppMenu(tile, app) {
       },
     ]);
   }
-  const menu = document.getElementById('ctx-menu');
-  menu.innerHTML = '';
-  for (const [label, action] of items) {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.addEventListener('click', () => {
-      closeCtx();
-      action();
-    });
-    menu.appendChild(b);
-  }
   const r = tile.getBoundingClientRect();
-  menu.style.left = `${Math.max(6, Math.min(r.left + r.width / 2 - 90, window.innerWidth - 186))}px`;
-  menu.removeAttribute('hidden');
-  ctxOpen = true;
-  resizeForPanels();
+  openCtxMenu(items, r.left + r.width / 2);
 }
+
+// Right-click anywhere else on the bar: the bar's own menu.
+function setBarLocked(on) {
+  config.bar_locked = on;
+  saveConfigSoon();
+  syncBadges();
+  if (galleryOpen()) renderGallery();
+}
+
+function showBarMenu(e) {
+  e.preventDefault();
+  if (document.body.classList.contains('editing')) return;
+  openCtxMenu(
+    [
+      ['Task Manager', () => invoke('open_task_manager')],
+      ['Centari Bar settings', () => openGallery('settings')],
+      [(config.bar_locked ? '✓ ' : '') + 'Lock the bar', () => setBarLocked(!config.bar_locked)],
+      null,
+      ['Close Centari Bar', () => invoke('quit_app'), { danger: true }],
+    ],
+    e.clientX
+  );
+}
+
+document.getElementById('dock').addEventListener('contextmenu', showBarMenu);
+// No browser menu (Back / Reload / Inspect) anywhere — except in text boxes,
+// where Copy/Paste is useful.
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('input, textarea')) e.preventDefault();
+});
 
 window.addEventListener('blur', closeCtx);
 document.addEventListener('pointerdown', (e) => {
@@ -1033,7 +1120,6 @@ function applyWidgetLayout() {
     el.style.display = config.enabled_widgets.includes(id) ? '' : 'none';
   });
   syncBadges();
-  positionExtras();
 }
 
 // While the gallery is open the bar is in "edit mode": tiles can be
@@ -1042,7 +1128,8 @@ function syncBadges() {
   const editing = document.body.classList.contains('editing');
   document.querySelectorAll('#dock .widget[data-widget]').forEach((w) => {
     let badge = w.querySelector(':scope > .rm-badge');
-    if (editing && config.enabled_widgets.includes(w.dataset.widget)) {
+    if (editing && !config.bar_locked && !w.dataset.widget.startsWith('run:') &&
+        config.enabled_widgets.includes(w.dataset.widget)) {
       if (!badge) {
         badge = document.createElement('button');
         badge.className = 'rm-badge';
@@ -1093,7 +1180,7 @@ let drag = null;
 let justDragged = false;
 
 function startDragWatch(e, id, from, srcEl) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || config.bar_locked) return;
   const sx = e.clientX;
   const sy = e.clientY;
   const move = (ev) => {
@@ -1120,6 +1207,11 @@ function beginDrag(ev, id, from, srcEl) {
   document.body.appendChild(ghost);
   if (from === 'bar') srcEl.classList.add('drag-src');
   document.body.classList.add('dragging');
+  try {
+    srcEl.setPointerCapture(ev.pointerId); // keep receiving moves outside the window
+  } catch (err) {
+    // Not fatal: dragging still works while the cursor stays inside.
+  }
   drag = { id, from, ghost, srcEl, mode: null, idx: 0 };
 }
 
@@ -1178,7 +1270,7 @@ function endDrag() {
     }
   } else if (mode === 'gallery' && from === 'bar') {
     if (id.startsWith('app:')) unpinById(id);
-    else setBar(barIds().filter((x) => x !== id));
+    else if (!id.startsWith('run:')) setBar(barIds().filter((x) => x !== id)); // open apps can't be "removed"
   }
   ghost.remove();
   srcEl.classList.remove('drag-src');
@@ -1191,12 +1283,15 @@ function endDrag() {
   if (galleryOpen()) renderGalleryBody();
 }
 
-// Bar tiles are draggable only in edit mode (gallery open).
+// App tiles (pinned or just open) can be dragged at any time, like the real
+// taskbar; other widgets only while the gallery is open ("edit mode").
 $('dock').addEventListener('pointerdown', (e) => {
-  if (!document.body.classList.contains('editing')) return;
   if (e.target.closest('.rm-badge')) return;
   const w = e.target.closest('.widget[data-widget]');
-  if (w) startDragWatch(e, w.dataset.widget, 'bar', w);
+  if (!w) return;
+  if (document.body.classList.contains('editing') || w.classList.contains('widget-app')) {
+    startDragWatch(e, w.dataset.widget, 'bar', w);
+  }
 });
 
 // ---------------------------------------------------------------------
@@ -1285,9 +1380,12 @@ function renderGalleryBody() {
   $('g-title').textContent = title;
   $('g-count').textContent = Object.keys(WIDGET_META).length;
   $('g-count').hidden = galleryView !== 'widgets';
-  $('g-inbar').textContent = `${barIds().length} in bar`;
+  $('g-inbar').textContent = `${barIds().filter((x) => !x.startsWith('run:')).length} in bar`;
   $('g-inbar').hidden = galleryView !== 'widgets';
   $('g-hint').hidden = galleryView !== 'widgets';
+  $('g-hint').textContent = config.bar_locked
+    ? 'The bar is locked. Right-click the bar and choose Lock the bar again to unlock it and make changes.'
+    : 'Drag widgets onto the bar, drag them around to reorder, or drag them back here to remove.';
 
   if (galleryView === 'widgets') renderWidgetsView(body);
   else if (galleryView === 'apps') renderAppsView(body);
@@ -1315,7 +1413,7 @@ function makeCard(id, inBar) {
   card.append(prev, label);
   card.addEventListener('pointerdown', (e) => startDragWatch(e, id, 'gallery', card));
   card.addEventListener('click', () => {
-    if (justDragged) return;
+    if (justDragged || config.bar_locked) return;
     const ids = barIds();
     setBar(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
     renderGalleryBody();
@@ -1470,7 +1568,7 @@ function renderAppsList() {
       // pin it next to the other apps.
       row.addEventListener('pointerdown', (e) => startDragWatch(e, 'newapp:' + app.path, 'gallery', row));
       row.addEventListener('click', () => {
-        if (justDragged) return;
+        if (justDragged || config.bar_locked) return;
         pinAppAt(app.name, app.path);
         renderAppsList();
       });
@@ -1579,6 +1677,12 @@ function renderSettingsView(body) {
     'Replace: the bar takes the taskbar\'s place and apps stop above it. ' +
     'Floating: the taskbar is gone, apps fill the whole screen and the pill floats over them (always a pill).';
   tb.appendChild(modeNote);
+  const lock = document.createElement('input');
+  lock.type = 'checkbox';
+  lock.className = 'switch';
+  lock.checked = !!config.bar_locked;
+  lock.addEventListener('change', () => setBarLocked(lock.checked));
+  tb.appendChild(settingRow('Lock the bar (no dragging or removing tiles)', lock));
 
   // Weather
   const wx = section('Weather');
@@ -1717,7 +1821,7 @@ function wantedWindowWidth(anyPanel) {
 
 async function resizeForPanels() {
   const anyPanel = !!document.querySelector('.panel:not([hidden])');
-  const height = galleryOpen() ? GALLERY_H + 16 : anyPanel ? 360 : ctxOpen ? 190 : 0;
+  const height = galleryOpen() ? GALLERY_H + 16 : anyPanel ? 360 : ctxOpen ? 230 : 0;
   try {
     await invoke('resize_dock', {
       panelHeightLogical: height,

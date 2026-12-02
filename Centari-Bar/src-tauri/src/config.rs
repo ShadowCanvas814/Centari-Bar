@@ -74,6 +74,10 @@ pub struct AppConfig {
     /// the pill floats over them.
     #[serde(default)]
     pub taskbar_mode: String,
+    /// "Lock the bar": stops tiles being dragged or removed by accident
+    /// (like Windows' "Lock the taskbar").
+    #[serde(default)]
+    pub bar_locked: bool,
 }
 
 fn default_dock_style() -> String {
@@ -151,6 +155,7 @@ impl Default for AppConfig {
             dock_shape: default_dock_shape(),
             weather_loc: None,
             taskbar_mode: "replace".to_string(),
+            bar_locked: false,
         }
     }
 }

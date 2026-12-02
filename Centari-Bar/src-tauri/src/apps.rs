@@ -289,3 +289,17 @@ pub async fn get_running_apps() -> Vec<String> {
     names.dedup();
     names
 }
+
+/// Opens Task Manager. It goes through `cmd /C start` so the shell (not
+/// us) handles any elevation prompt, the same way Win+R would.
+#[tauri::command]
+pub async fn open_task_manager() {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("cmd")
+            .args(["/C", "start", "", "taskmgr.exe"])
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW: no console flash
+            .spawn();
+    }
+}

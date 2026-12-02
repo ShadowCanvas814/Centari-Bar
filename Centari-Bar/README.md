@@ -38,6 +38,14 @@ other project; it's an independent implementation of the same *kind* of app.
   temporary tile that disappears when their window closes. A line under a
   tile means the app is open; a longer coloured line means it's in front.
   Right-click a tile for Pin/Unpin, Open new window and Close window.
+- Open apps can be dragged anywhere on the bar, just like pinned ones — app
+  tiles can be rearranged at any time without opening the gallery. An open
+  app's slot disappears when its window closes (it is never saved), and
+  "Pin to bar" in its right-click menu pins it exactly where it sits.
+- Right-click anywhere else on the bar for the bar's own menu: Task Manager,
+  Centari Bar settings, Lock the bar (stops tiles being dragged or removed
+  until you unlock it; also a switch in Settings → Taskbar) and Close
+  Centari Bar (a clean exit that gives the real taskbar back).
 - Start button (a widget — drag it wherever you like)
 - **Now playing** — real media info (title/artist/playing state and the album
   cover) read from Windows' own media-session API, not a stub. The cover is

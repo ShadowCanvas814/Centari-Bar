@@ -1149,3 +1149,8 @@ body.compact .dock .widget.widget-app { width: 42px; }
 body.compact .dock .widget.widget-start { width: 40px; }
 body.compact .start-btn svg { width: 17px; height: 17px; }
 body.compact .widget-app.running::after { bottom: 2px; }
+
+/* bar right-click menu extras */
+.ctx-sep { height: 1px; margin: 5px 6px; background: var(--divider); }
+.ctx-menu button.danger { color: #ef4444; }
+.ctx-menu button.danger:hover { background: rgba(239, 68, 68, 0.14); }

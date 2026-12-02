@@ -142,6 +142,15 @@ fn resize_dock(
         .map_err(|e| e.to_string())
 }
 
+/// "Close Centari Bar" from the right-click menu. Same clean exit as the
+/// tray's Quit: give the real taskbar (and the screen's work area) back
+/// first.
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    taskbar::show();
+    app.exit(0);
+}
+
 /// The dock's base height in logical (CSS) pixels.
 #[tauri::command]
 fn get_dock_height(window: WebviewWindow, state: State<DockState>) -> f64 {
@@ -162,6 +171,8 @@ fn main() {
             apps::launch_app,
             apps::pick_app,
             apps::scan_apps,
+            apps::open_task_manager,
+            quit_app,
             apps::resolve_apps,
             apps::get_running_apps,
             openwin::list_windows,
