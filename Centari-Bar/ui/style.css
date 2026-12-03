@@ -541,6 +541,19 @@ body.style-ios_glass {
   --dock-radius: 28px;
   --panel-bg: rgba(40, 44, 58, 0.78);
 }
+/* iOS Glass bar, dark UI: the bar looks exactly like iOS Glass, but the
+   gallery, panels, menus and flyouts are dark like Midnight. */
+body.style-ios_dark {
+  --tile: rgba(255, 255, 255, 0.10);
+  --tile-hover: rgba(255, 255, 255, 0.16);
+  --tile-border: rgba(255, 255, 255, 0.18);
+  --tile-hi: rgba(255, 255, 255, 0.22);
+  --dock-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08));
+  --dock-border: rgba(255, 255, 255, 0.38);
+  --dock-radius: 28px;
+  --panel-bg: rgba(14, 16, 24, 0.94);
+  --bg-glass-strong: rgba(14, 16, 24, 0.94);
+}
 body.style-midnight {
   --accent: #7c8cff;
   --accent-dim: rgba(124, 140, 255, 0.2);
@@ -698,13 +711,14 @@ body.style-white .playing-controls .icon-btn.play { color: #fff; }
 .settings-input, .todo-new input, .notes-area, .agenda-new input { color: var(--text); }
 body.style-white .settings-input, body.style-white .todo-new input, body.style-white .notes-area { background: rgba(0, 0, 0, 0.04); }
 
-.style-swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.style-swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .swatch { display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 1px solid transparent; border-radius: 12px; padding: 7px 2px 5px; font: inherit; font-size: 10px; color: var(--text-muted); cursor: pointer; }
 .swatch i { width: 40px; height: 22px; border-radius: 8px; border: 1px solid var(--border); }
 .swatch:hover { background: var(--hover); }
 .swatch.active { border-color: var(--accent); color: var(--text); }
 .swatch[data-style="glass"] i { background: linear-gradient(180deg, #5b6074, #1a1c24); }
 .swatch[data-style="ios_glass"] i { background: linear-gradient(180deg, rgba(255,255,255,.6), rgba(150,160,190,.3)); }
+.swatch[data-style="ios_dark"] i { background: linear-gradient(180deg, rgba(255,255,255,.6), rgba(150,160,190,.3)); box-shadow: inset 0 -8px 0 rgba(10,12,20,.9); }
 .swatch[data-style="midnight"] i { background: linear-gradient(180deg, #1c2660, #070a1c); }
 .swatch[data-style="black"] i { background: #000; }
 .swatch[data-style="white"] i { background: linear-gradient(180deg, #fff, #e6e9f0); }
@@ -850,7 +864,7 @@ body.dock-top .panel { bottom: auto; top: var(--dock-offset, 72px); }
   --accent: #e0952a;
   --g-input: rgba(0, 0, 0, 0.05);
 }
-body.style-midnight .gallery, body.style-black .gallery {
+body.style-midnight .gallery, body.style-black .gallery, body.style-ios_dark .gallery {
   --g-bg: rgba(14, 16, 24, 0.94);
   --g-card: rgba(255, 255, 255, 0.05);
   --g-border: rgba(255, 255, 255, 0.12);
@@ -1154,3 +1168,186 @@ body.compact .widget-app.running::after { bottom: 2px; }
 .ctx-sep { height: 1px; margin: 5px 6px; background: var(--divider); }
 .ctx-menu button.danger { color: #ef4444; }
 .ctx-menu button.danger:hover { background: rgba(239, 68, 68, 0.14); }
+
+/* =====================================================================
+   System tray widget, quick-settings button, hover/overflow flyout
+   ===================================================================== */
+.dock .widget.widget-tray, .gprev .widget.widget-tray, .drag-ghost .widget.widget-tray {
+  gap: 2px;
+  padding: 0 6px;
+}
+.tray-icons { display: flex; align-items: center; gap: 2px; }
+.tray-ico {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+.tray-ico:hover { background: var(--hover); transform: translateY(-1px); }
+.tray-ico .app-img { width: 20px !important; height: 20px !important; }
+.tray-ico .app-glyph { width: 20px !important; height: 20px !important; font-size: 11px; border-radius: 6px; }
+.tray-more {
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.tray-more:hover, .tray-more.open { background: var(--hover); color: var(--text); }
+body.compact .tray-ico { width: 26px; height: 26px; }
+body.compact .tray-ico .app-img, body.compact .tray-ico .app-glyph { width: 18px !important; height: 18px !important; }
+
+.dock .widget.widget-qs, .gprev .widget.widget-qs, .drag-ghost .widget.widget-qs { padding: 0 4px; }
+.qs-btn {
+  height: calc(100% - 8px);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: none;
+  border-radius: 11px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.qs-btn:hover { background: var(--hover); }
+.qs-btn:active { background: var(--tile-hover); }
+body.compact .qs-btn { gap: 7px; padding: 0 8px; }
+body.compact .qs-btn svg { width: 14px; height: 14px; }
+
+/* flyout: same family as the right-click menu */
+.flyout {
+  position: fixed;
+  z-index: 210;
+  bottom: calc(var(--dock-offset, 72px) + 8px);
+  left: 8px;
+  width: max-content;
+  min-width: 200px;
+  max-width: 320px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--panel-bg);
+  border: 1px solid var(--dock-border);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  backdrop-filter: blur(30px);
+  -webkit-backdrop-filter: blur(30px);
+}
+.flyout[hidden] { display: none; }
+body.dock-top .flyout { bottom: auto; top: calc(var(--dock-offset, 72px) + 8px); }
+
+.fly-head { padding: 4px 8px 6px; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fly-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.fly-row:hover { background: var(--hover); }
+.fly-row.front { background: var(--accent-dim); }
+.fly-row .fly-ico { width: 18px; height: 18px; flex: none; display: grid; place-items: center; }
+.fly-row .fly-ico .app-img { width: 18px !important; height: 18px !important; }
+.fly-row .fly-ico .app-glyph { width: 18px !important; height: 18px !important; font-size: 10px; border-radius: 5px; }
+.fly-row .fly-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fly-row .fly-title.min { opacity: 0.6; font-style: italic; }
+.fly-x {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  visibility: hidden;
+}
+.fly-row:hover .fly-x { visibility: visible; }
+.fly-x:hover { background: rgba(239, 68, 68, 0.18); color: #ef4444; }
+
+.tray-grid { display: grid; grid-template-columns: repeat(5, 46px); gap: 2px; }
+.tray-cell {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 11px;
+  background: none;
+  cursor: pointer;
+}
+.tray-cell:hover { background: var(--hover); }
+.tray-cell .app-img { width: 24px !important; height: 24px !important; }
+.tray-cell .app-glyph { width: 24px !important; height: 24px !important; font-size: 12px; border-radius: 7px; }
+.tray-cell.pinned::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.tray-pin {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--tile-hover);
+  color: var(--text);
+  font-size: 9px;
+  line-height: 17px;
+  cursor: pointer;
+  visibility: hidden;
+}
+.tray-cell:hover .tray-pin { visibility: visible; }
+.tray-pin:hover { background: var(--accent); color: #111; }
+.fly-note { padding: 8px 10px; font-size: 11.5px; color: var(--text-muted); max-width: 240px; line-height: 1.4; }
+.fly-foot {
+  margin: 4px 2px 0;
+  padding: 7px 8px 3px;
+  border-top: 1px solid var(--divider);
+  font-size: 11px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.fly-foot:hover { color: var(--text); }
+
+/* Start button: dead centre in its tile in every style and width. */
+.dock .widget.widget-start, .gprev .widget.widget-start, .drag-ghost .widget.widget-start,
+.dock .widget.widget-start:first-child {
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.start-btn { padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; }
+.start-btn svg { display: block; flex: none; margin: 0; }

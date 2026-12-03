@@ -11,6 +11,8 @@ let DOCK_HEIGHT = 72;
 
 let config = null;
 
+const $ = (id) => document.getElementById(id);
+
 // ---------------------------------------------------------------------
 // Config: loaded once at startup, saved (debounced) whenever it changes.
 // ---------------------------------------------------------------------
@@ -19,18 +21,25 @@ async function loadConfig() {
 }
 
 let saveTimer = null;
+function saveConfigNow() {
+  clearTimeout(saveTimer);
+  writeConfig();
+}
+
 function saveConfigSoon() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    // Tiles for apps that are merely open (ids starting "run:") only exist
-    // while the app does, so they're never written to the config file.
-    const clean = {
-      ...config,
-      widget_order: config.widget_order.filter((x) => !x.startsWith('run:')),
-      enabled_widgets: config.enabled_widgets.filter((x) => !x.startsWith('run:')),
-    };
-    invoke('save_config', { config: clean });
-  }, 400);
+  saveTimer = setTimeout(writeConfig, 400);
+}
+
+function writeConfig() {
+  // Tiles for apps that are merely open (ids starting "run:") only exist
+  // while the app does, so they're never written to the config file.
+  const clean = {
+    ...config,
+    widget_order: config.widget_order.filter((x) => !x.startsWith('run:')),
+    enabled_widgets: config.enabled_widgets.filter((x) => !x.startsWith('run:')),
+  };
+  invoke('save_config', { config: clean }).catch((e) => console.error('save_config failed', e));
 }
 
 // ---------------------------------------------------------------------
@@ -48,18 +57,52 @@ function tickClock() {
     now.toLocaleDateString([], { weekday: 'short' }).toUpperCase().slice(0, 3);
   document.getElementById('cal-day').textContent = now.getDate();
 
+  renderWorldClock(now);
+}
+
+// ---------------------------------------------------------------------
+// World clock. Two modes:
+//  * auto   — follows the timezone of the detected (or Settings-chosen)
+//             location, the same one the weather widget uses;
+//  * manual — a forced zone that nothing else ever overrides.
+// ---------------------------------------------------------------------
+function isValidTz(tz) {
+  if (!tz || typeof tz !== 'string') return false;
   try {
-    const tz = config.world_clock_tz;
-    document.getElementById('world-clock-time').textContent = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: tz,
-    });
-    document.getElementById('world-clock-tz').textContent = tz.split('/').pop().replace('_', ' ');
+    new Intl.DateTimeFormat([], { timeZone: tz });
+    return true;
   } catch (e) {
-    // An invalid IANA name typed into settings — fail quietly, keep the
-    // last good value on screen rather than throwing on every tick.
+    return false;
   }
+}
+
+function tzCity(tz) {
+  return tz.split('/').pop().replace(/_/g, ' ');
+}
+
+function worldClockZone() {
+  if (config.world_clock_mode === 'manual' && isValidTz(config.world_clock_tz)) {
+    return { tz: config.world_clock_tz, label: tzCity(config.world_clock_tz), manual: true };
+  }
+  const loc = weatherLoc || cachedLoc();
+  if (loc && isValidTz(loc.timezone)) {
+    return { tz: loc.timezone, label: loc.name || tzCity(loc.timezone), manual: false };
+  }
+  return null; // location not known yet
+}
+
+function renderWorldClock(now) {
+  const timeEl = document.getElementById('world-clock-time');
+  const labelEl = document.getElementById('world-clock-tz');
+  const z = worldClockZone();
+  if (!z) {
+    timeEl.textContent = '--:--';
+    labelEl.textContent = 'locating…';
+    return;
+  }
+  timeEl.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: z.tz });
+  labelEl.textContent = z.label;
+  labelEl.title = z.manual ? `${z.tz} (set by you)` : `${z.tz} (from your location)`;
 }
 
 // ---------------------------------------------------------------------
@@ -142,8 +185,8 @@ const WEATHER_CODES = {
   95: '⛈', 96: '⛈', 99: '⛈',
 };
 
-const LOC_KEY = 'centari_loc_v2';
-const WX_KEY = 'centari_wx_v2';
+const LOC_KEY = 'centari_loc_v3';
+const WX_KEY = 'centari_wx_v3';
 let wxRetry = null;
 let weatherLoc = null; // what the widget is currently showing
 
@@ -163,24 +206,27 @@ const IP_PROVIDERS = [
   async () => {
     const j = await getJson('https://ipwho.is/');
     if (j.success === false) throw new Error('ipwho failed');
-    return { name: j.city, lat: j.latitude, lon: j.longitude };
+    return { name: j.city, lat: j.latitude, lon: j.longitude, timezone: j.timezone && j.timezone.id };
   },
   async () => {
     const j = await getJson('https://get.geojs.io/v1/ip/geo.json');
-    return { name: j.city, lat: parseFloat(j.latitude), lon: parseFloat(j.longitude) };
+    return { name: j.city, lat: parseFloat(j.latitude), lon: parseFloat(j.longitude), timezone: j.timezone };
   },
   async () => {
     const j = await getJson('https://ipinfo.io/json');
     const [lat, lon] = (j.loc || '').split(',').map(parseFloat);
-    return { name: j.city, lat, lon };
+    return { name: j.city, lat, lon, timezone: j.timezone };
   },
   async () => {
     const j = await getJson('https://freeipapi.com/api/json');
-    return { name: j.cityName, lat: parseFloat(j.latitude), lon: parseFloat(j.longitude) };
+    return {
+      name: j.cityName, lat: parseFloat(j.latitude), lon: parseFloat(j.longitude),
+      timezone: (j.timeZones && j.timeZones[0]) || j.timeZone,
+    };
   },
   async () => {
     const j = await getJson('https://ipapi.co/json/');
-    return { name: j.city, lat: parseFloat(j.latitude), lon: parseFloat(j.longitude) };
+    return { name: j.city, lat: parseFloat(j.latitude), lon: parseFloat(j.longitude), timezone: j.timezone };
   },
 ];
 
@@ -191,17 +237,29 @@ function validLoc(l) {
   );
 }
 
+function cachedLoc() {
+  try {
+    const c = JSON.parse(localStorage.getItem(LOC_KEY) || 'null');
+    return c && validLoc(c) ? c : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function detectLocation() {
   if (validLoc(config.weather_loc)) return { ...config.weather_loc, manual: true };
 
-  const cached = JSON.parse(localStorage.getItem(LOC_KEY) || 'null');
-  if (cached && validLoc(cached) && Date.now() - cached.at < 24 * 60 * 60 * 1000) return cached;
+  const cached = cachedLoc();
+  if (cached && Date.now() - cached.at < 24 * 60 * 60 * 1000) return cached;
 
   for (const provider of IP_PROVIDERS) {
     try {
       const l = await provider();
       if (validLoc(l)) {
-        const loc = { name: l.name || 'Your location', lat: l.lat, lon: l.lon, at: Date.now() };
+        const loc = {
+          name: l.name || 'Your location', lat: l.lat, lon: l.lon, at: Date.now(),
+          timezone: isValidTz(l.timezone) ? l.timezone : undefined,
+        };
         localStorage.setItem(LOC_KEY, JSON.stringify(loc));
         return loc;
       }
@@ -210,7 +268,7 @@ async function detectLocation() {
     }
   }
   // Every provider failed: a stale cached location still beats nothing.
-  return cached && validLoc(cached) ? cached : null;
+  return cached;
 }
 
 async function refreshWeather(force = false) {
@@ -219,19 +277,41 @@ async function refreshWeather(force = false) {
     const loc = await detectLocation();
     if (!loc) throw new Error('no location');
     weatherLoc = loc;
+    tickClock(); // the world clock may now know its zone
+
+    // Open-Meteo reports the place's timezone for free (timezone=auto), so
+    // locations that came without one (older saved cities, providers that
+    // don't say) still give the world clock a zone.
+    const adoptTz = (tz) => {
+      if (!isValidTz(tz) || isValidTz(loc.timezone)) return;
+      loc.timezone = tz;
+      if (loc.manual && config.weather_loc) {
+        config.weather_loc.timezone = tz;
+        saveConfigSoon();
+      } else {
+        try {
+          localStorage.setItem(LOC_KEY, JSON.stringify({ ...loc, at: loc.at || Date.now() }));
+        } catch (e) {
+          // Storage unavailable: it is re-learned next refresh.
+        }
+      }
+      tickClock();
+    };
 
     const cache = JSON.parse(localStorage.getItem(WX_KEY) || 'null');
     if (!force && cache && cache.lat === loc.lat && cache.lon === loc.lon &&
         Date.now() - cache.at < 30 * 60 * 1000) {
+      adoptTz(cache.tz);
       applyWeather(cache.temp, cache.code, loc.name);
       return;
     }
     const wx = await getJson(
-      `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code`
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code&timezone=auto`
     );
     const temp = Math.round(wx.current.temperature_2m);
     const code = wx.current.weather_code;
-    localStorage.setItem(WX_KEY, JSON.stringify({ at: Date.now(), temp, code, lat: loc.lat, lon: loc.lon }));
+    localStorage.setItem(WX_KEY, JSON.stringify({ at: Date.now(), temp, code, lat: loc.lat, lon: loc.lon, tz: wx.timezone }));
+    adoptTz(wx.timezone);
     applyWeather(temp, code, loc.name);
   } catch (e) {
     document.getElementById('weather-place').textContent = 'offline';
@@ -256,6 +336,7 @@ async function searchCity(q) {
     name: r.name,
     lat: r.latitude,
     lon: r.longitude,
+    timezone: r.timezone,
   }));
 }
 
@@ -370,6 +451,13 @@ function makeAppTile(app, extra = false) {
   el.title = app.name;
   el.appendChild(makeAppIcon(app));
   el.addEventListener('click', () => onAppClick(app));
+  // Hover over an open app to list its windows, like the real taskbar.
+  el.addEventListener('mouseenter', () => hoverIn(el, app));
+  el.addEventListener('mouseleave', hoverOut);
+  el.addEventListener('pointerdown', () => {
+    clearTimeout(hoverOpenTimer);
+    closeFlyout();
+  });
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     e.stopPropagation(); // the dock's own menu is for everything else
@@ -478,6 +566,7 @@ function syncRunning() {
     el.title = wins.length > 1 ? `${el._app.name} (${wins.length} windows)` : el._app.name;
   }
   if (layoutChanged) applyWidgetLayout();
+  refreshWindowFlyout();
 }
 
 let runBusy = false;
@@ -495,6 +584,7 @@ async function tickRunning() {
 }
 
 async function onAppClick(app) {
+  closeFlyout();
   if (justDragged || document.body.classList.contains('editing')) return;
   const wins = windowsFor(appKey(app));
   if (!wins.length) {
@@ -594,6 +684,19 @@ function normalizeBar() {
   } catch (e) {
     // Storage unavailable: skip the one-time nudge.
   }
+  // System tray + quick settings: switched on once, at the right-hand end.
+  try {
+    if (!localStorage.getItem('centari_tray_added')) {
+      const ids = ['tray', 'quick_settings'];
+      for (const id of ids) {
+        if (!config.enabled_widgets.includes(id)) config.enabled_widgets.push(id);
+      }
+      config.widget_order = [...config.widget_order.filter((x) => !ids.includes(x)), ...ids];
+      localStorage.setItem('centari_tray_added', '1');
+    }
+  } catch (e) {
+    // Storage unavailable: they can be added from the gallery instead.
+  }
   saveConfigSoon();
 }
 
@@ -604,11 +707,14 @@ function closeCtx() {
   if (!ctxOpen) return;
   ctxOpen = false;
   document.getElementById('ctx-menu').setAttribute('hidden', '');
-  resizeForPanels();
+  scheduleShrink();
 }
 
 // items: [label, action, {danger}] or null for a divider.
-function openCtxMenu(items, anchorX) {
+let ctxH = 230;
+
+async function openCtxMenu(items, anchorX) {
+  closeFlyout();
   const menu = document.getElementById('ctx-menu');
   menu.innerHTML = '';
   for (const item of items) {
@@ -628,10 +734,19 @@ function openCtxMenu(items, anchorX) {
     });
     menu.appendChild(b);
   }
-  menu.style.left = `${Math.max(6, Math.min(anchorX - 92, window.innerWidth - 194))}px`;
+  // Show it only once the window has grown to fit: drawing it first and
+  // resizing afterwards is what made the bar flash on right-click.
+  const w0 = window.innerWidth;
+  menu.style.visibility = 'hidden';
   menu.removeAttribute('hidden');
   ctxOpen = true;
-  resizeForPanels();
+  ctxH = Math.ceil(menu.offsetHeight) + 16;
+  await resizeForPanels();
+  if (!ctxOpen) return;
+  // In floating mode the window grows around its centre, so shift with it.
+  const ax = anchorX + (window.innerWidth - w0) / 2;
+  menu.style.left = `${Math.max(6, Math.min(ax - 92, window.innerWidth - 194))}px`;
+  menu.style.visibility = '';
 }
 
 // An open app that isn't pinned becomes a pinned one right where it is.
@@ -696,9 +811,341 @@ document.addEventListener('contextmenu', (e) => {
   if (!e.target.closest('input, textarea')) e.preventDefault();
 });
 
-window.addEventListener('blur', closeCtx);
+window.addEventListener('blur', () => {
+  closeCtx();
+  if (flyoutKind === 'tray') closeFlyout();
+});
 document.addEventListener('pointerdown', (e) => {
   if (ctxOpen && !e.target.closest('#ctx-menu')) closeCtx();
+  if (flyoutOpen && !e.target.closest('#flyout, #tray-more')) closeFlyout();
+});
+
+// ---------------------------------------------------------------------
+// Flyouts: a small popup above the bar. Two kinds share it:
+//  * 'windows' — hover an open app and pick which of its windows to go to
+//                (closes itself when the pointer leaves);
+//  * 'tray'    — the system tray's hidden-icons grid (stays until dismissed).
+// Like the right-click menu, an open flyout grows the dock window upward
+// (resize_dock) so there is room to draw it; closing shrinks it back.
+// ---------------------------------------------------------------------
+let flyoutOpen = false;
+let flyoutKind = null;
+let flyoutAnchor = null;
+let flyoutH = 0;
+let flyoutW = 0;
+let flyoutSeq = 0;
+let flyoutCtx = null; // { tile, app } for the 'windows' kind
+let hoverOpenTimer = null;
+let hoverCloseTimer = null;
+
+async function showFlyout(kind, anchor, build) {
+  const seq = ++flyoutSeq;
+  closeCtx();
+  const el = $('flyout');
+  el.innerHTML = '';
+  build(el);
+  el.style.visibility = 'hidden';
+  el.removeAttribute('hidden');
+  flyoutKind = kind;
+  flyoutAnchor = anchor;
+  flyoutOpen = true;
+  $('tray-more').classList.toggle('open', kind === 'tray');
+  flyoutH = Math.ceil(el.offsetHeight) + 16;
+  flyoutW = Math.ceil(el.offsetWidth);
+  await resizeForPanels();
+  if (seq !== flyoutSeq) return; // closed or replaced while the window resized
+  positionFlyout();
+  el.style.visibility = '';
+}
+
+function positionFlyout() {
+  if (!flyoutOpen || !flyoutAnchor || !flyoutAnchor.isConnected) return;
+  const el = $('flyout');
+  const r = flyoutAnchor.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+  el.style.left = `${Math.round(left)}px`;
+}
+
+function closeFlyout() {
+  clearTimeout(hoverOpenTimer);
+  clearTimeout(hoverCloseTimer);
+  flyoutSeq++;
+  if (!flyoutOpen) return;
+  flyoutOpen = false;
+  flyoutKind = null;
+  flyoutAnchor = null;
+  flyoutCtx = null;
+  $('flyout').setAttribute('hidden', '');
+  $('tray-more').classList.remove('open');
+  scheduleShrink();
+}
+
+// Re-draws an open flyout in place (no flicker); only touches the window if
+// its size actually changed.
+function rebuildFlyout(build) {
+  const el = $('flyout');
+  const h0 = el.offsetHeight;
+  const w0 = el.offsetWidth;
+  el.innerHTML = '';
+  build(el);
+  if (Math.abs(el.offsetHeight - h0) > 1 || Math.abs(el.offsetWidth - w0) > 1) {
+    flyoutH = Math.ceil(el.offsetHeight) + 16;
+    flyoutW = Math.ceil(el.offsetWidth);
+    resizeForPanels().then(positionFlyout);
+  } else {
+    positionFlyout();
+  }
+}
+
+function scheduleHoverClose() {
+  clearTimeout(hoverCloseTimer);
+  hoverCloseTimer = setTimeout(closeFlyout, 280);
+}
+
+$('flyout').addEventListener('mouseenter', () => clearTimeout(hoverCloseTimer));
+$('flyout').addEventListener('mouseleave', () => {
+  if (flyoutKind === 'windows') scheduleHoverClose();
+});
+
+// ----- hover: the windows of an app -------------------------------------
+function hoverIn(tile, app) {
+  if (document.body.classList.contains('editing') || drag) return;
+  clearTimeout(hoverCloseTimer);
+  clearTimeout(hoverOpenTimer);
+  if (flyoutOpen && flyoutKind === 'tray') return; // the tray grid stays put
+  hoverOpenTimer = setTimeout(() => openWindowFlyout(tile, app), flyoutOpen ? 120 : 380);
+}
+
+function hoverOut() {
+  clearTimeout(hoverOpenTimer);
+  if (flyoutKind === 'windows') scheduleHoverClose();
+}
+
+let winSig = '';
+function windowSig(app) {
+  return windowsFor(appKey(app))
+    .map((w) => `${w.hwnd}|${w.title}|${w.minimized ? 1 : 0}|${w.foreground ? 1 : 0}`)
+    .join('\n');
+}
+
+function openWindowFlyout(tile, app) {
+  if (!tile.isConnected || !windowsFor(appKey(app)).length) return;
+  flyoutCtx = { tile, app };
+  winSig = windowSig(app);
+  showFlyout('windows', tile, (el) => buildWindowRows(el, app));
+}
+
+function buildWindowRows(el, app) {
+  const wins = windowsFor(appKey(app));
+  const head = document.createElement('div');
+  head.className = 'fly-head';
+  head.textContent = wins.length > 1 ? `${app.name} — ${wins.length} windows` : app.name;
+  el.appendChild(head);
+  for (const w of wins) {
+    const row = document.createElement('div');
+    row.className = 'fly-row' + (w.foreground && !w.minimized ? ' front' : '');
+    const ico = document.createElement('span');
+    ico.className = 'fly-ico';
+    ico.appendChild(makeAppIcon(app, 18));
+    const title = document.createElement('span');
+    title.className = 'fly-title' + (w.minimized ? ' min' : '');
+    title.textContent = w.title || app.name;
+    title.title = w.title || app.name;
+    const x = document.createElement('button');
+    x.className = 'fly-x';
+    x.title = 'Close this window';
+    x.textContent = '✕';
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      invoke('close_window', { hwnd: w.hwnd });
+      setTimeout(tickRunning, 500);
+    });
+    row.addEventListener('click', async () => {
+      closeFlyout();
+      await invoke('activate_window', { hwnd: w.hwnd });
+      setTimeout(tickRunning, 250);
+    });
+    row.append(ico, title, x);
+    el.appendChild(row);
+  }
+}
+
+// Called after every window-list refresh while a 'windows' flyout is open.
+function refreshWindowFlyout() {
+  if (!flyoutOpen || flyoutKind !== 'windows' || !flyoutCtx) return;
+  const { tile, app } = flyoutCtx;
+  if (!tile.isConnected || !windowsFor(appKey(app)).length) {
+    closeFlyout();
+    return;
+  }
+  const sig = windowSig(app);
+  if (sig === winSig) return;
+  winSig = sig;
+  rebuildFlyout((el) => buildWindowRows(el, app));
+}
+
+// ---------------------------------------------------------------------
+// System tray. The list of apps with a tray icon (and which of them Windows
+// itself pins to the taskbar corner) comes from tray.rs. Pinned ones sit in
+// the widget; the rest are behind the ^ button. Clicking one brings the
+// app's window forward, or starts it if it has no window (single-instance
+// apps then just show their existing window).
+// ---------------------------------------------------------------------
+let trayApps = [];
+let trayLoaded = false;
+let traySig = '';
+
+function trayKey(path) {
+  return path.toLowerCase();
+}
+
+function trayPinned(a) {
+  const k = trayKey(a.path);
+  if (config.tray_pinned.includes(k)) return true;
+  if (config.tray_hidden.includes(k)) return false;
+  return !!config.tray_mirror && a.promoted;
+}
+
+// Pin/unpin by hand. If the result matches what Windows says anyway, the
+// override is dropped again so the icon keeps following Windows.
+function setTrayPinned(a, pin) {
+  const k = trayKey(a.path);
+  config.tray_pinned = config.tray_pinned.filter((x) => x !== k);
+  config.tray_hidden = config.tray_hidden.filter((x) => x !== k);
+  const windowsSays = !!config.tray_mirror && a.promoted;
+  if (pin && !windowsSays) config.tray_pinned.push(k);
+  if (!pin && windowsSays) config.tray_hidden.push(k);
+  saveConfigSoon();
+  traySig = '';
+  renderTray();
+}
+
+function trayAppObj(a) {
+  return { name: a.name, path: a.path, icon_glyph: null };
+}
+
+function renderTray() {
+  const box = $('tray-icons');
+  const sig = trayApps
+    .map((a) => `${a.path}|${trayPinned(a) ? 1 : 0}|${appIcons[a.path] ? 1 : 0}`)
+    .join('\n');
+  if (sig === traySig) return;
+  traySig = sig;
+  box.innerHTML = '';
+  for (const a of trayApps.filter(trayPinned)) {
+    const b = document.createElement('button');
+    b.className = 'tray-ico';
+    b.title = a.name;
+    b._tray = a;
+    b.appendChild(makeAppIcon(trayAppObj(a), 20));
+    box.appendChild(b);
+  }
+  if (flyoutOpen && flyoutKind === 'tray') rebuildFlyout(buildTrayGrid);
+}
+
+async function onTrayClick(a) {
+  closeFlyout();
+  const wins = windowsFor(exeKey(a.path));
+  if (wins.length) await invoke('activate_window', { hwnd: wins[0].hwnd });
+  else await invoke('launch_app', { path: a.path });
+  setTimeout(tickRunning, 600);
+}
+
+function buildTrayGrid(el) {
+  const hidden = trayApps.filter((a) => !trayPinned(a));
+  if (!trayApps.length) {
+    const n = document.createElement('div');
+    n.className = 'fly-note';
+    n.textContent = trayLoaded
+      ? 'No tray icons found. This reads the tray list Windows 11 (22H2 and later) keeps; older Windows doesn’t expose one.'
+      : 'Looking for tray icons…';
+    el.appendChild(n);
+    return;
+  }
+  if (!hidden.length) {
+    const n = document.createElement('div');
+    n.className = 'fly-note';
+    n.textContent = 'No hidden icons — everything is pinned to the bar. Right-click a pinned icon to unpin it.';
+    el.appendChild(n);
+    return;
+  }
+  const head = document.createElement('div');
+  head.className = 'fly-head';
+  head.textContent = 'Hidden icons — click + to pin one to the bar';
+  const grid = document.createElement('div');
+  grid.className = 'tray-grid';
+  for (const a of hidden) {
+    const cell = document.createElement('button');
+    cell.className = 'tray-cell';
+    cell.title = a.name;
+    cell.appendChild(makeAppIcon(trayAppObj(a), 24));
+    const pin = document.createElement('span');
+    pin.className = 'tray-pin';
+    pin.textContent = '+';
+    pin.title = 'Pin to the bar';
+    pin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setTrayPinned(a, true);
+    });
+    cell.appendChild(pin);
+    cell.addEventListener('click', () => onTrayClick(a));
+    grid.appendChild(cell);
+  }
+  el.append(head, grid);
+}
+
+function toggleTrayFlyout() {
+  if (flyoutOpen && flyoutKind === 'tray') {
+    closeFlyout();
+    return;
+  }
+  clearTimeout(hoverOpenTimer);
+  showFlyout('tray', $('tray-more'), buildTrayGrid);
+}
+
+let trayBusy = false;
+async function tickTray() {
+  if (trayBusy || !config.enabled_widgets.includes('tray')) return;
+  trayBusy = true;
+  try {
+    trayApps = await invoke('get_tray_apps');
+    trayLoaded = true;
+    await loadAppInfo(trayApps.map((a) => a.path));
+  } catch (e) {
+    // Keep the last known list.
+  } finally {
+    trayBusy = false;
+  }
+  renderTray();
+}
+
+$('tray-more').addEventListener('click', toggleTrayFlyout);
+$('tray-icons').addEventListener('click', (e) => {
+  const b = e.target.closest('.tray-ico');
+  if (b) onTrayClick(b._tray);
+});
+$('tray-icons').addEventListener('contextmenu', (e) => {
+  const b = e.target.closest('.tray-ico');
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation(); // not the bar's own menu
+  if (document.body.classList.contains('editing')) return;
+  const a = b._tray;
+  openCtxMenu(
+    [
+      ['Open', () => onTrayClick(a)],
+      ['Unpin from the bar', () => setTrayPinned(a, false)],
+    ],
+    e.clientX
+  );
+});
+
+// Quick settings: the flyout on the right of the real taskbar (Wi-Fi,
+// volume, brightness…). The real taskbar is hidden, so ask Windows for it.
+$('qs-btn').addEventListener('click', () => {
+  closeFlyout();
+  invoke('open_quick_settings');
 });
 
 document.getElementById('start-btn').addEventListener('click', () => {
@@ -1076,6 +1523,8 @@ const WIDGET_META = {
   uptime:      { label: 'Uptime',           cat: 'system' },
   volume:      { label: 'Volume',           cat: 'system' },
   power:       { label: 'Power',            cat: 'system' },
+  tray:        { label: 'System tray',      cat: 'system' },
+  quick_settings: { label: 'Quick settings', cat: 'system' },
   start:       { label: 'Start button',     cat: 'apps' },
   search:      { label: 'Search',           cat: 'apps' },
   screenshot:  { label: 'Screenshot',       cat: 'apps' },
@@ -1094,8 +1543,6 @@ const CATS = [
   ['media',        'Media & Audio', '♪', '#ff5e7a'],
   ['weather',      'Weather',       '☀', '#e6b400'],
 ];
-
-const $ = (id) => document.getElementById(id);
 
 function barIds() {
   return config.widget_order.filter((id) => config.enabled_widgets.includes(id));
@@ -1629,8 +2076,109 @@ function settingRow(label, control) {
   return r;
 }
 
+// Words people actually type -> the IANA zone they mean.
+const TZ_ALIASES = {
+  uk: 'Europe/London', britain: 'Europe/London', england: 'Europe/London', gmt: 'Europe/London', bst: 'Europe/London',
+  utc: 'UTC', cet: 'Europe/Paris', eet: 'Europe/Athens',
+  est: 'America/New_York', edt: 'America/New_York', eastern: 'America/New_York', 'new york': 'America/New_York',
+  cst: 'America/Chicago', central: 'America/Chicago',
+  mst: 'America/Denver', mountain: 'America/Denver',
+  pst: 'America/Los_Angeles', pdt: 'America/Los_Angeles', pacific: 'America/Los_Angeles', california: 'America/Los_Angeles',
+  ist: 'Asia/Kolkata', india: 'Asia/Kolkata', jst: 'Asia/Tokyo', japan: 'Asia/Tokyo',
+  aest: 'Australia/Sydney', australia: 'Australia/Sydney', nz: 'Pacific/Auckland',
+  china: 'Asia/Shanghai', korea: 'Asia/Seoul', uae: 'Asia/Dubai', dubai: 'Asia/Dubai',
+};
+
+function allTimezones() {
+  let list = [];
+  try {
+    list = Intl.supportedValuesOf('timeZone');
+  } catch (e) {
+    list = [];
+  }
+  if (!list.includes('UTC')) list = ['UTC', ...list];
+  return list;
+}
+
+// Search-as-you-type timezone chooser. Picking a row (or pressing Enter on a
+// valid name) applies it at once and saves; anything it can't understand
+// shows a message instead of quietly reverting like the old text box did.
+function buildTzPicker(onPick) {
+  const wrap = document.createElement('div');
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'settings-input';
+  input.placeholder = 'Search a city, country or zone — e.g. London, Tokyo, EST';
+  const msg = document.createElement('div');
+  msg.className = 'g-note-line';
+  const list = document.createElement('div');
+  list.className = 'app-list';
+  list.style.maxHeight = '170px';
+  list.style.overflowY = 'auto';
+  wrap.append(input, msg, list);
+
+  const zones = allTimezones();
+  const apply = (tz) => {
+    config.world_clock_mode = 'manual';
+    config.world_clock_tz = tz;
+    saveConfigNow();
+    tickClock();
+    onPick();
+  };
+
+  const matches = (q) => {
+    q = q.trim().toLowerCase();
+    if (!q) return [];
+    const out = [];
+    const alias = TZ_ALIASES[q];
+    if (alias) out.push(alias);
+    const needle = q.replace(/\s+/g, '_');
+    for (const z of zones) {
+      if (z.toLowerCase().includes(needle) && !out.includes(z)) out.push(z);
+      if (out.length >= 40) break;
+    }
+    return out;
+  };
+
+  const render = () => {
+    list.innerHTML = '';
+    msg.textContent = '';
+    const q = input.value;
+    if (!q.trim()) return;
+    const found = matches(q);
+    if (!found.length) {
+      msg.textContent = `No timezone matches “${q.trim()}”. Try a big city nearby, e.g. “Paris”.`;
+      return;
+    }
+    for (const z of found) {
+      const row = document.createElement('div');
+      row.className = 'app-card pickable';
+      let now = '';
+      try {
+        now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: z });
+      } catch (e) {
+        continue;
+      }
+      row.innerHTML = '<span class="ac-name"></span><span class="ac-state"></span>';
+      row.querySelector('.ac-name').textContent = z.replace(/_/g, ' ');
+      row.querySelector('.ac-state').textContent = now;
+      row.addEventListener('click', () => apply(z));
+      list.appendChild(row);
+    }
+  };
+
+  input.addEventListener('input', render);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const found = matches(input.value);
+    if (found.length) apply(found[0]);
+    else msg.textContent = `“${input.value.trim()}” isn't a timezone I recognise.`;
+  });
+  return wrap;
+}
+
 const STYLE_NAMES = [
-  ['glass', 'Glass'], ['ios_glass', 'iOS Glass'], ['midnight', 'Midnight'], ['black', 'Black'], ['white', 'White'],
+  ['glass', 'Glass'], ['ios_glass', 'iOS Glass'], ['ios_dark', 'iOS Dark'], ['midnight', 'Midnight'], ['black', 'Black'], ['white', 'White'],
 ];
 
 function renderSettingsView(body) {
@@ -1723,7 +2271,7 @@ function renderSettingsView(body) {
           row.innerHTML = '<span class="ac-name"></span><span class="ac-state">Use</span>';
           row.querySelector('.ac-name').textContent = r.label;
           row.addEventListener('click', async () => {
-            config.weather_loc = { name: r.name, lat: r.lat, lon: r.lon };
+            config.weather_loc = { name: r.name, lat: r.lat, lon: r.lon, timezone: isValidTz(r.timezone) ? r.timezone : null };
             saveConfigSoon();
             results.innerHTML = '';
             input.value = '';
@@ -1749,25 +2297,76 @@ function renderSettingsView(body) {
 
   // World clock
   const wc = section('World clock');
-  const tz = document.createElement('input');
-  tz.type = 'text';
-  tz.className = 'settings-input';
-  tz.value = config.world_clock_tz;
-  tz.placeholder = 'e.g. America/New_York';
-  tz.addEventListener('change', () => {
-    const v = tz.value.trim();
-    if (!v) return;
-    try {
-      new Intl.DateTimeFormat([], { timeZone: v }); // throws on an invalid IANA name
-      config.world_clock_tz = v;
-      saveConfigSoon();
-    } catch (err) {
-      tz.value = config.world_clock_tz;
-    }
-  });
-  wc.appendChild(settingRow('Second timezone', tz));
+  const wcStatus = document.createElement('div');
+  wcStatus.className = 'g-note-line';
+  const pickerBox = document.createElement('div');
 
-  body.append(look, tb, wx, wc);
+  const updateWcStatus = () => {
+    const z = worldClockZone();
+    if (config.world_clock_mode === 'manual') {
+      wcStatus.textContent = isValidTz(config.world_clock_tz)
+        ? `Forced to ${config.world_clock_tz}. Nothing changes it until you switch back to Auto.`
+        : 'Pick a timezone below.';
+    } else {
+      wcStatus.textContent = z
+        ? `Automatic — showing ${z.label} (${z.tz}), from your location.`
+        : 'Automatic — waiting for your location…';
+    }
+  };
+
+  const renderPicker = () => {
+    pickerBox.innerHTML = '';
+    if (config.world_clock_mode !== 'manual') return;
+    pickerBox.appendChild(buildTzPicker(() => { updateWcStatus(); renderPicker(); }));
+  };
+
+  wc.appendChild(settingRow('Mode', seg(
+    [['auto', 'Auto (my location)'], ['manual', 'Force a timezone']],
+    () => config.world_clock_mode,
+    (v) => {
+      config.world_clock_mode = v;
+      saveConfigNow();
+      tickClock();
+      updateWcStatus();
+      renderPicker();
+    }
+  )));
+  wc.append(wcStatus, pickerBox);
+  updateWcStatus();
+  renderPicker();
+
+  // System tray
+  const tr = section('System tray');
+  const mirror = document.createElement('input');
+  mirror.type = 'checkbox';
+  mirror.className = 'switch';
+  mirror.checked = !!config.tray_mirror;
+  mirror.addEventListener('change', () => {
+    config.tray_mirror = mirror.checked;
+    saveConfigNow();
+    traySig = '';
+    renderTray();
+  });
+  tr.appendChild(settingRow('Mirror the icons Windows pins to its taskbar corner', mirror));
+  const trNote = document.createElement('div');
+  trNote.className = 'g-note-line';
+  trNote.textContent =
+    'Icons you pin or unpin by hand always win over Windows. Right-click a tray icon on the bar to unpin it; ' +
+    'use the ^ button to see and pin the rest. Needs Windows 11 22H2 or later.';
+  tr.appendChild(trNote);
+  const trReset = document.createElement('button');
+  trReset.className = 'g-btn';
+  trReset.textContent = 'Reset my tray pins';
+  trReset.addEventListener('click', () => {
+    config.tray_pinned = [];
+    config.tray_hidden = [];
+    saveConfigNow();
+    traySig = '';
+    renderTray();
+  });
+  tr.appendChild(trReset);
+
+  body.append(look, tb, wx, wc, tr);
 }
 
 $('g-search-input').addEventListener('input', (e) => {
@@ -1815,13 +2414,27 @@ function wantedWindowWidth(anyPanel) {
   if (config.taskbar_mode !== 'floating') return 0;
   const d = $('dock');
   const content = Math.ceil(d.scrollWidth + (d.offsetWidth - d.clientWidth)) + 16;
-  const open = galleryOpen() ? 1000 : anyPanel ? 440 : ctxOpen ? 260 : 0;
+  const open = galleryOpen() ? 1000 : anyPanel ? 440 : ctxOpen ? 260 : flyoutOpen ? flyoutW + 24 : 0;
   return Math.max(content, open);
 }
 
+// Closing a menu/flyout used to resize the (transparent) window straight
+// away. A click on an app tile closes the hover flyout on pointer-down and
+// then often opens the right-click menu a moment later, so the window was
+// resized twice in a row (shrink, then grow) and every resize of a
+// transparent WebView2 window flashes. The panel is hidden instantly, but
+// the window shrink is now deferred and cancelled if something opens again
+// straight after, so a click causes at most one resize, usually none.
+let shrinkTimer = null;
+function scheduleShrink() {
+  clearTimeout(shrinkTimer);
+  shrinkTimer = setTimeout(resizeForPanels, 180);
+}
+
 async function resizeForPanels() {
+  clearTimeout(shrinkTimer);
   const anyPanel = !!document.querySelector('.panel:not([hidden])');
-  const height = galleryOpen() ? GALLERY_H + 16 : anyPanel ? 360 : ctxOpen ? 230 : 0;
+  const height = galleryOpen() ? GALLERY_H + 16 : anyPanel ? 360 : ctxOpen ? ctxH : flyoutOpen ? flyoutH : 0;
   try {
     await invoke('resize_dock', {
       panelHeightLogical: height,
@@ -1857,6 +2470,7 @@ for (const btn of document.querySelectorAll('[data-close]')) {
 // Click on the empty transparent area, or press Esc, to dismiss.
 async function dismissAll() {
   closeCtx();
+  closeFlyout();
   document.querySelectorAll('.panel').forEach((p) => p.setAttribute('hidden', ''));
   if (galleryOpen()) {
     $('gallery').setAttribute('hidden', '');
@@ -1877,7 +2491,7 @@ document.addEventListener('keydown', (e) => {
 // Dock look: five styles + pill/full-width, as body classes (the CSS does
 // the rest), saved in config.
 // ---------------------------------------------------------------------
-const DOCK_STYLES = ['glass', 'ios_glass', 'midnight', 'black', 'white'];
+const DOCK_STYLES = ['glass', 'ios_glass', 'ios_dark', 'midnight', 'black', 'white'];
 
 function applyDockLook() {
   for (const st of DOCK_STYLES) document.body.classList.toggle(`style-${st}`, config.dock_style === st);
@@ -1965,6 +2579,9 @@ async function setDockEdge(edge) {
 
   tickNowPlaying();
   setInterval(tickNowPlaying, 2000);
+
+  tickTray();
+  setInterval(tickTray, 5000);
 
   renderAgenda();
   setInterval(renderAgenda, 60 * 1000);

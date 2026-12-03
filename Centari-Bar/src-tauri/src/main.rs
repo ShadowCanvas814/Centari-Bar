@@ -9,6 +9,7 @@ mod openwin;
 mod power;
 mod system;
 mod taskbar;
+mod tray;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -19,6 +20,43 @@ use tauri::{Manager, State, WebviewWindow};
 /// real taskbar at startup. Shared so `resize_dock` can grow/shrink the
 /// window for panels without the frontend needing any window-API access.
 struct DockState(Mutex<u32>);
+
+/// Tallest popup (gallery / panel / menu) the dock ever has to draw above
+/// the bar, in logical pixels. The window is made this much taller ONCE and
+/// never resized again; opening a menu only changes which part of it is
+/// visible (see `set_visible_region`). Resizing a transparent WebView2
+/// window on every right-click is what made the bar jump up and back down.
+const MAX_PANEL_LOGICAL: f64 = 700.0;
+
+/// The part of the (tall, fixed) window that is currently drawn and
+/// clickable, as (left, top, right, bottom) in window pixels.
+#[cfg(target_os = "windows")]
+static LAST_REGION: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+
+/// Clips the window to `rect`. Everything outside it is neither drawn nor
+/// clickable, so clicks fall through to the apps underneath. Unlike moving
+/// or resizing the window, this doesn't make the web page re-layout, so
+/// nothing shifts.
+#[cfg(target_os = "windows")]
+fn set_visible_region(window: &WebviewWindow, rect: (i32, i32, i32, i32)) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+    {
+        let mut last = LAST_REGION.lock().unwrap();
+        if *last == Some(rect) {
+            return Ok(());
+        }
+        *last = Some(rect);
+    }
+    let h = window.hwnd().map_err(|e| e.to_string())?;
+    let hwnd = HWND(h.0 as *mut std::ffi::c_void);
+    unsafe {
+        let rgn = CreateRectRgn(rect.0, rect.1, rect.2, rect.3);
+        // The system owns the region after this call.
+        SetWindowRgn(hwnd, Some(rgn), true);
+    }
+    Ok(())
+}
 
 /// Sizes and positions the dock for the given taskbar mode.
 ///
@@ -49,10 +87,19 @@ fn position_dock(window: &WebviewWindow, mode: &str) {
         *state.0.lock().unwrap() = height;
     }
 
+    // The window itself is full screen width and tall enough for the biggest
+    // popup, and stays that size. Only the visible region changes.
+    let win_h = (height + (MAX_PANEL_LOGICAL * scale) as u32).min(screen.height);
     let edge = config::load_config().dock_edge;
-    let _ = window.set_size(tauri::PhysicalSize::new(screen.width, height));
-    let y = if edge == "top" { 0 } else { screen.height as i32 - height as i32 };
+    let _ = window.set_size(tauri::PhysicalSize::new(screen.width, win_h));
+    let y = if edge == "top" { 0 } else { screen.height as i32 - win_h as i32 };
     let _ = window.set_position(tauri::PhysicalPosition::new(0, y));
+    #[cfg(target_os = "windows")]
+    {
+        // Until the page reports its real width, show just the bar strip.
+        let (top, bottom) = if edge == "top" { (0, height as i32) } else { (win_h as i32 - height as i32, win_h as i32) };
+        let _ = set_visible_region(window, (0, top, screen.width as i32, bottom));
+    }
 }
 
 /// Hides the real taskbar, and in floating mode also frees its strip.
@@ -79,12 +126,14 @@ fn set_taskbar_mode(window: WebviewWindow, state: State<DockState>, mode: String
     *state.0.lock().unwrap() as f64 / scale
 }
 
-/// Grows the dock window to fit an open panel (or shrinks it back with
-/// `panel_height_logical = 0`), keeping the docked edge fixed.
+/// Reveals room for an open panel (or hides it again with
+/// `panel_height_logical = 0`), keeping the docked edge fixed. On Windows
+/// this only changes the window's visible region; the window itself never
+/// moves or resizes.
 ///
-/// `width_logical`: in floating mode the window is only as wide as the pill
-/// (centred) so the empty space beside it never blocks clicks on the apps
-/// underneath; pass 0 (replace mode) for full screen width.
+/// `width_logical`: in floating mode only the pill's width (centred) is
+/// visible/clickable so the empty space beside it never blocks clicks on
+/// the apps underneath; pass 0 (replace mode) for full screen width.
 #[tauri::command]
 fn resize_dock(
     window: WebviewWindow,
@@ -108,38 +157,31 @@ fn resize_dock(
     };
     let x = ((screen.width - width) / 2) as i32;
 
-    let y = if edge == "top" { 0 } else { screen.height as i32 - total as i32 };
-
-    // Nothing to do if it's already exactly there (stops needless redraws).
-    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
-        if pos.x == x && pos.y == y && size.width == width && size.height == total {
-            return Ok(());
-        }
-    }
-
-    // Size and position in ONE call. Doing them separately made the window
-    // briefly sit in the wrong place, which showed as a flash whenever a
-    // menu or panel opened.
+    // The window never moves or resizes (see MAX_PANEL_LOGICAL); we just
+    // choose how much of it is visible. `x` is the left edge of the visible
+    // part, centred, which is where the pill sits in floating mode.
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+        let win_h = window.outer_size().map_err(|e| e.to_string())?.height;
+        let total = total.min(win_h);
+        let (top, bottom) = if edge == "top" {
+            (0, total as i32)
+        } else {
+            (win_h as i32 - total as i32, win_h as i32)
         };
-        if let Ok(h) = window.hwnd() {
-            let hwnd = HWND(h.0 as *mut std::ffi::c_void);
-            return unsafe {
-                SetWindowPos(hwnd, None, x, y, width as i32, total as i32, SWP_NOZORDER | SWP_NOACTIVATE)
-            }
-            .map_err(|e| e.to_string());
-        }
+        return set_visible_region(&window, (x, top, x + width as i32, bottom));
     }
-    window
-        .set_size(tauri::PhysicalSize::new(width, total))
-        .map_err(|e| e.to_string())?;
-    window
-        .set_position(tauri::PhysicalPosition::new(x, y))
-        .map_err(|e| e.to_string())
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let y = if edge == "top" { 0 } else { screen.height as i32 - total as i32 };
+        window
+            .set_size(tauri::PhysicalSize::new(width, total))
+            .map_err(|e| e.to_string())?;
+        window
+            .set_position(tauri::PhysicalPosition::new(x, y))
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// "Close Centari Bar" from the right-click menu. Same clean exit as the
@@ -195,6 +237,8 @@ fn main() {
             power::media_next,
             power::media_prev,
             power::media_play_pause,
+            power::open_quick_settings,
+            tray::get_tray_apps,
             media::get_now_playing,
             clipboard::get_clipboard_history,
             clipboard::copy_to_clipboard,

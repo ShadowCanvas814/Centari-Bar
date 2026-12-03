@@ -82,6 +82,27 @@ the **Apps** and **Settings** pages.
 
 - System tray icon with Show/Hide/Quit
 
+## Added in this round
+
+- **World clock: Auto or forced.** Auto follows the timezone of the location
+  the weather widget uses (IP-detected, or the city you picked); Force a
+  timezone pins it and nothing else ever changes it. The old text box silently
+  reverted to New York for anything that wasn't an exact IANA name; the new
+  picker searches cities, countries and abbreviations (London, Tokyo, EST…)
+  and says so if it can't match what you typed.
+- **Quick settings button** (Settings gallery → System → Quick settings).
+  Sends Win+A, so the real Windows flyout (Wi-Fi, Bluetooth, volume slider,
+  brightness…) opens from the bar even though the real taskbar is hidden.
+- **System tray widget.** Reads Windows 11's own tray list
+  (`HKCU\Control Panel\NotifyIconSettings`), keeps the apps running right
+  now, and shows the ones Windows pins to its taskbar corner as icons on the
+  bar; the rest are behind the ^ button, where + pins them. Right-click a
+  pinned icon to unpin. Your own pins/unpins override Windows; Settings has a
+  switch to stop mirroring and a reset. Clicking an icon brings that app's
+  window forward, or launches it if it has none. Windows 11 22H2+ only.
+- **Hover window list.** Hover an open app's tile for ~0.4s to see each of its
+  windows by title; click one to jump to it, ✕ to close it.
+
 ## Do any of these widgets need a paid API? No.
 
 Nothing in this project — original 7, or everything added since — calls a

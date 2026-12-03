@@ -18,6 +18,10 @@ pub struct WeatherLoc {
     pub name: String,
     pub lat: f64,
     pub lon: f64,
+    /// IANA zone of this place (e.g. "Europe/London"), used by the world
+    /// clock in Auto mode. Optional so configs saved by older builds load.
+    #[serde(default)]
+    pub timezone: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -55,8 +59,23 @@ pub struct AppConfig {
     pub replace_taskbar: bool,
     #[serde(default)]
     pub notes: String,
+    /// The zone used when `world_clock_mode` is "manual".
     #[serde(default = "default_world_clock_tz")]
     pub world_clock_tz: String,
+    /// "auto" = follow the detected / chosen location's timezone;
+    /// "manual" = always show `world_clock_tz`, never overridden.
+    #[serde(default = "default_world_clock_mode")]
+    pub world_clock_mode: String,
+    /// System tray widget: start from whichever icons Windows itself has
+    /// pinned to the taskbar corner (Windows 11).
+    #[serde(default = "default_true")]
+    pub tray_mirror: bool,
+    /// Exe paths (lower-case) the user pinned to the tray widget by hand.
+    #[serde(default)]
+    pub tray_pinned: Vec<String>,
+    /// Exe paths (lower-case) the user unpinned, even if Windows pins them.
+    #[serde(default)]
+    pub tray_hidden: Vec<String>,
     #[serde(default)]
     pub now_playing_moved: bool,
     /// "glass" | "ios_glass" | "midnight" | "black" | "white"
@@ -92,6 +111,10 @@ fn default_world_clock_tz() -> String {
     "America/New_York".to_string()
 }
 
+fn default_world_clock_mode() -> String {
+    "auto".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -121,6 +144,8 @@ fn all_widget_ids() -> Vec<String> {
         "pomodoro",
         "power",
         "volume",
+        "tray",
+        "quick_settings",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -150,6 +175,10 @@ impl Default for AppConfig {
             replace_taskbar: true,
             notes: String::new(),
             world_clock_tz: default_world_clock_tz(),
+            world_clock_mode: default_world_clock_mode(),
+            tray_mirror: true,
+            tray_pinned: vec![],
+            tray_hidden: vec![],
             now_playing_moved: true,
             dock_style: default_dock_style(),
             dock_shape: default_dock_shape(),
@@ -172,7 +201,15 @@ fn config_path() -> PathBuf {
 pub fn load_config() -> AppConfig {
     let path = config_path();
     let mut config = match fs::read_to_string(&path) {
-        Ok(contents) => serde_json::from_str(&contents).unwrap_or_default(),
+        Ok(contents) => match serde_json::from_str(&contents) {
+            Ok(c) => c,
+            Err(_) => {
+                // Unreadable (hand-edited, truncated, ...). Keep a copy
+                // instead of silently resetting every setting to default.
+                let _ = fs::copy(&path, path.with_extension("json.bak"));
+                AppConfig::default()
+            }
+        },
         Err(_) => AppConfig::default(),
     };
 
@@ -200,6 +237,10 @@ pub fn load_config() -> AppConfig {
             .unwrap_or(0);
         config.widget_order.insert(pos, "now_playing".to_string());
         config.now_playing_moved = true;
+    }
+
+    if config.world_clock_mode != "auto" && config.world_clock_mode != "manual" {
+        config.world_clock_mode = default_world_clock_mode();
     }
 
     if config.taskbar_mode != "replace" && config.taskbar_mode != "floating" {

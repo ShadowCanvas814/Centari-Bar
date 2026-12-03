@@ -103,3 +103,32 @@ pub async fn media_prev() -> Result<(), String> {
 pub async fn media_play_pause() -> Result<(), String> {
     send_media_key(179)
 }
+
+/// Presses Win + <key>. With the real taskbar hidden there is nothing to
+/// click to open the right-hand "quick settings" flyout (Wi-Fi, volume,
+/// brightness...), so the dock asks Windows for it with the same shortcut a
+/// keyboard would (Win+A).
+#[cfg(target_os = "windows")]
+fn send_win_combo(key: u8) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+    };
+    const VK_LWIN: u8 = 0x5B;
+    unsafe {
+        keybd_event(VK_LWIN, 0, KEYBD_EVENT_FLAGS(0), 0);
+        keybd_event(key, 0, KEYBD_EVENT_FLAGS(0), 0);
+        keybd_event(key, 0, KEYEVENTF_KEYUP, 0);
+        keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn send_win_combo(_key: u8) {}
+
+/// Opens (or closes, it is a toggle) Windows' quick-settings flyout: Wi-Fi,
+/// Bluetooth, volume slider, brightness, battery saver... On Windows 10 the
+/// same shortcut opens the Action Center instead.
+#[tauri::command]
+pub fn open_quick_settings() {
+    send_win_combo(0x41); // 'A'
+}
