@@ -58,6 +58,31 @@ function tickClock() {
   document.getElementById('cal-day').textContent = now.getDate();
 
   renderWorldClock(now);
+  renderProgress(now);
+}
+
+// ---------------------------------------------------------------------
+// Day / month / year progress — how far through each period "now" is,
+// purely from the local clock (no backend call needed).
+// ---------------------------------------------------------------------
+function setProgress(prefix, percent) {
+  const p = Math.max(0, Math.min(100, percent));
+  document.getElementById(`${prefix}-progress-fill`).style.width = `${p}%`;
+  document.getElementById(`${prefix}-progress-pct`).textContent = `${Math.round(p)}%`;
+}
+
+function renderProgress(now) {
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayMs = 24 * 60 * 60 * 1000;
+  setProgress('day', ((now - dayStart) / dayMs) * 100);
+
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  setProgress('month', ((now - monthStart) / (monthEnd - monthStart)) * 100);
+
+  const yearStart = new Date(now.getFullYear(), 0, 1);
+  const yearEnd = new Date(now.getFullYear() + 1, 0, 1);
+  setProgress('year', ((now - yearStart) / (yearEnd - yearStart)) * 100);
 }
 
 // ---------------------------------------------------------------------
@@ -117,9 +142,33 @@ function formatUptime(totalSeconds) {
   return `${h}h ${m}m`;
 }
 
+// The Storage widget's right-click picker needs the live drive list even
+// between polls (e.g. to redraw right after a selection), and re-rendering
+// the disk tile happens from two places (the poll, and picking a drive) —
+// so both keep a reference to the latest stats rather than re-fetching.
+let lastDisks = [];
+let lastStats = null;
+
+function diskLabel(d) {
+  return (d.mount_point || d.name || 'Drive').replace(/\\$/, '');
+}
+
+function renderDisk(s) {
+  lastDisks = s.disks || [];
+  const sel = config.disk_drive;
+  const match = sel ? lastDisks.find((d) => d.mount_point === sel) : null;
+  const el = document.getElementById('disk-value');
+  if (match) {
+    el.textContent = `${diskLabel(match)}  ${match.used_gb.toFixed(0)} / ${match.total_gb.toFixed(0)} GB`;
+  } else {
+    el.textContent = `${s.disk_used_gb.toFixed(0)} / ${s.disk_total_gb.toFixed(0)} GB`;
+  }
+}
+
 async function tickSystem() {
   try {
     const s = await invoke('get_system_stats');
+    lastStats = s;
 
     const ramPercent = Math.round((s.mem_used_mb / s.mem_total_mb) * 100);
     setRing('cpu-fill', s.cpu_percent);
@@ -127,8 +176,7 @@ async function tickSystem() {
     setRing('ram-fill', ramPercent);
     document.getElementById('ram-value').textContent = ramPercent;
 
-    document.getElementById('disk-value').textContent =
-      `${s.disk_used_gb.toFixed(0)} / ${s.disk_total_gb.toFixed(0)} GB`;
+    renderDisk(s);
 
     document.getElementById('net-down').textContent = formatKbps(s.net_down_kbps);
     document.getElementById('net-up').textContent = formatKbps(s.net_up_kbps);
@@ -150,11 +198,42 @@ async function tickSystem() {
     if (hasCpuTemp) {
       document.getElementById('cpu-temp-value').textContent = `${Math.round(s.cpu_temp_c)}°C`;
     }
+
+    if (s.top_cpu) {
+      document.getElementById('top-cpu-value').textContent =
+        `${s.top_cpu.name}  ${Math.round(s.top_cpu.cpu_percent)}%`;
+    }
+    if (s.top_ram) {
+      document.getElementById('top-ram-value').textContent =
+        `${s.top_ram.name}  ${(s.top_ram.mem_mb / 1024).toFixed(1)} GB`;
+    }
   } catch (e) {
     // Fail quietly — the rest of the dock keeps working even if one poll
     // errors out (e.g. a transient disk-enumeration hiccup).
   }
 }
+
+// Right-click the Storage widget to pick a single drive (or go back to
+// "All drives", the original summed behaviour). Mirrors the app-tile and
+// bar context menus elsewhere in this file.
+document.getElementById('w-disk').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  e.stopPropagation(); // the dock's own menu is for everything else
+  if (document.body.classList.contains('editing')) return;
+  const pick = (mountPoint) => {
+    config.disk_drive = mountPoint;
+    saveConfigSoon();
+    if (lastStats) renderDisk(lastStats);
+  };
+  const items = [[(!config.disk_drive ? '✓ ' : '') + 'All drives', () => pick(null)]];
+  if (lastDisks.length) items.push(null);
+  lastDisks.forEach((d) => {
+    const selected = config.disk_drive === d.mount_point;
+    items.push([(selected ? '✓ ' : '') + diskLabel(d), () => pick(d.mount_point)]);
+  });
+  const r = e.currentTarget.getBoundingClientRect();
+  openCtxMenu(items, r.left + r.width / 2);
+});
 
 // Ring gauges use pathLength=100, so a dash of N out of 100 is N percent.
 function setRing(id, percent) {
@@ -186,7 +265,9 @@ const WEATHER_CODES = {
 };
 
 const LOC_KEY = 'centari_loc_v3';
-const WX_KEY = 'centari_wx_v3';
+// v4: the forecast call now also asks for wind/precipitation/daily/hourly
+// data for the extra weather widgets, so the cache shape changed too.
+const WX_KEY = 'centari_wx_v4';
 let wxRetry = null;
 let weatherLoc = null; // what the widget is currently showing
 
@@ -303,16 +384,38 @@ async function refreshWeather(force = false) {
         Date.now() - cache.at < 30 * 60 * 1000) {
       adoptTz(cache.tz);
       applyWeather(cache.temp, cache.code, loc.name);
+      applyWeatherExtra(cache.extra, loc.name);
       return;
     }
     const wx = await getJson(
-      `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code&timezone=auto`
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
+      `&current=temperature_2m,weather_code,wind_speed_10m,precipitation` +
+      `&hourly=temperature_2m,weather_code` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,sunrise,sunset` +
+      `&forecast_days=4&timezone=auto`
     );
     const temp = Math.round(wx.current.temperature_2m);
     const code = wx.current.weather_code;
-    localStorage.setItem(WX_KEY, JSON.stringify({ at: Date.now(), temp, code, lat: loc.lat, lon: loc.lon, tz: wx.timezone }));
+    const extra = {
+      wind: wx.current.wind_speed_10m,
+      precip: wx.current.precipitation,
+      hourlyTime: wx.hourly && wx.hourly.time,
+      hourlyTemp: wx.hourly && wx.hourly.temperature_2m,
+      hourlyCode: wx.hourly && wx.hourly.weather_code,
+      dailyTime: wx.daily && wx.daily.time,
+      dailyMax: wx.daily && wx.daily.temperature_2m_max,
+      dailyMin: wx.daily && wx.daily.temperature_2m_min,
+      dailyCode: wx.daily && wx.daily.weather_code,
+      sunrise: wx.daily && wx.daily.sunrise && wx.daily.sunrise[0],
+      sunset: wx.daily && wx.daily.sunset && wx.daily.sunset[0],
+    };
+    localStorage.setItem(
+      WX_KEY,
+      JSON.stringify({ at: Date.now(), temp, code, lat: loc.lat, lon: loc.lon, tz: wx.timezone, extra })
+    );
     adoptTz(wx.timezone);
     applyWeather(temp, code, loc.name);
+    applyWeatherExtra(extra, loc.name);
   } catch (e) {
     document.getElementById('weather-place').textContent = 'offline';
     wxRetry = setTimeout(() => refreshWeather(), 60 * 1000);
@@ -325,6 +428,94 @@ function applyWeather(temp, code, place) {
   document.getElementById('weather-place').textContent = place || '';
   // Same reading, tucked under the time in the clock tile.
   document.getElementById('clock-sub').textContent = `${WEATHER_CODES[code] || '✦'} ${temp}°`;
+}
+
+// A daily/hourly ISO string from Open-Meteo (e.g. "2026-12-03T07:42") is
+// already the location's own local wall-clock time, courtesy of
+// timezone=auto — slicing the "HH:MM" straight out of the string sidesteps
+// any risk of the browser's Date parser re-interpreting it against the
+// *viewer's* timezone instead.
+function isoTime(iso) {
+  return iso ? iso.split('T')[1] : '--:--';
+}
+function isoHour12(iso) {
+  if (!iso) return '--';
+  const h = parseInt(iso.split('T')[1].split(':')[0], 10);
+  const h12 = h % 12 || 12;
+  return `${h12}${h < 12 ? 'AM' : 'PM'}`;
+}
+function isoDow(iso) {
+  if (!iso) return '--';
+  // Avoid timezone re-interpretation the same way isoTime does — parse the
+  // date-only part as UTC noon, which can never roll over to a different
+  // calendar day just from a timezone offset.
+  const d = new Date(`${iso.split('T')[0]}T12:00:00Z`);
+  return d.toLocaleDateString([], { weekday: 'short', timeZone: 'UTC' });
+}
+
+// Fills in the four extra weather widgets (details / hourly / sunrise /
+// today+forecast) from the same Open-Meteo response the main Weather
+// widget already fetched — no extra network calls.
+function applyWeatherExtra(extra, place) {
+  if (!extra) return;
+
+  // Weather Details: hi/lo + wind + rain for "now".
+  const hi = extra.dailyMax && Math.round(extra.dailyMax[0]);
+  const lo = extra.dailyMin && Math.round(extra.dailyMin[0]);
+  document.getElementById('wxd-icon').textContent =
+    document.getElementById('weather-icon').textContent;
+  document.getElementById('wxd-temp').textContent = document.getElementById('weather-temp').textContent;
+  document.getElementById('wxd-sub').textContent =
+    hi !== undefined && lo !== undefined ? `H ${hi}° L ${lo}°` : '--';
+  document.getElementById('wxd-wind').textContent =
+    extra.wind !== undefined ? `↗ ${Math.round(extra.wind)} km/h` : '-- km/h';
+  document.getElementById('wxd-rain').textContent =
+    extra.precip !== undefined ? `💧 ${extra.precip.toFixed(1)} mm` : '-- mm';
+
+  // Hourly: "Now" plus the next five hours.
+  const hourlyList = document.getElementById('wx-hourly-list');
+  hourlyList.innerHTML = '';
+  if (extra.hourlyTime && extra.hourlyTemp) {
+    const nowIso = new Date().toISOString().slice(0, 13); // "YYYY-MM-DDTHH"
+    let start = extra.hourlyTime.findIndex((t) => t.slice(0, 13) >= nowIso);
+    if (start < 0) start = 0;
+    for (let i = start; i < Math.min(start + 6, extra.hourlyTime.length); i++) {
+      const cell = document.createElement('div');
+      cell.className = 'wx-hour';
+      const label = document.createElement('span');
+      label.textContent = i === start ? 'Now' : isoHour12(extra.hourlyTime[i]);
+      const glyph = document.createElement('span');
+      glyph.textContent = WEATHER_CODES[extra.hourlyCode?.[i]] || '✦';
+      const temp = document.createElement('b');
+      temp.textContent = `${Math.round(extra.hourlyTemp[i])}°`;
+      cell.append(label, glyph, temp);
+      hourlyList.appendChild(cell);
+    }
+  }
+
+  // Sunrise & sunset.
+  document.getElementById('wx-sunrise').textContent = isoTime(extra.sunrise);
+  document.getElementById('wx-sunset').textContent = isoTime(extra.sunset);
+
+  // Today & forecast: today's icon/temp, then the next few days' hi/lo.
+  document.getElementById('wxf-icon').textContent = document.getElementById('weather-icon').textContent;
+  document.getElementById('wxf-temp').textContent = document.getElementById('weather-temp').textContent;
+  const forecastList = document.getElementById('wx-forecast-list');
+  forecastList.innerHTML = '';
+  if (extra.dailyTime) {
+    for (let i = 1; i < extra.dailyTime.length; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'wx-day';
+      const label = document.createElement('span');
+      label.textContent = isoDow(extra.dailyTime[i]);
+      const glyph = document.createElement('span');
+      glyph.textContent = WEATHER_CODES[extra.dailyCode?.[i]] || '✦';
+      const range = document.createElement('span');
+      range.innerHTML = `<b>${Math.round(extra.dailyMax[i])}°</b> ${Math.round(extra.dailyMin[i])}°`;
+      cell.append(label, glyph, range);
+      forecastList.appendChild(cell);
+    }
+  }
 }
 
 async function searchCity(q) {
@@ -1161,16 +1352,45 @@ const PLAY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="#111"><p
 const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="#111"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
 let lastTrackKey = '';
 
+// Art/title/artist/play-button are each duplicated across three widget
+// layouts (full, mini, bar) that all show the same underlying track, so
+// these helpers touch every element of a kind that exists on the bar.
 function setPlayingArt(url) {
-  const art = document.querySelector('#w-playing .playing-art');
-  const icon = document.getElementById('playing-icon');
-  if (url) {
-    art.style.background = `center / cover no-repeat url("${url}")`;
-    icon.style.display = 'none';
-  } else {
-    art.style.background = '';
-    icon.style.display = '';
-  }
+  document.querySelectorAll('.playing-art').forEach((art) => {
+    const icon = art.querySelector('span');
+    if (url) {
+      art.style.background = `center / cover no-repeat url("${url}")`;
+      if (icon) icon.style.display = 'none';
+    } else {
+      art.style.background = '';
+      if (icon) icon.style.display = '';
+    }
+  });
+}
+
+function setPlayingText(title, artist) {
+  ['playing-title', 'playing-bar-title'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = title;
+  });
+  ['playing-artist', 'playing-bar-artist'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = artist;
+  });
+}
+
+function setPlayingIcons(glyph) {
+  ['playing-icon', 'playing-mini-icon', 'playing-bar-icon'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = glyph;
+  });
+}
+
+function setPlayButtons(isPlaying) {
+  ['media-play', 'media-play-mini', 'media-play-bar'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = isPlaying ? PAUSE_SVG : PLAY_SVG;
+  });
 }
 
 let npBusy = false;
@@ -1180,16 +1400,11 @@ async function tickNowPlaying() {
   npBusy = true;
   try {
     const np = await invoke('get_now_playing');
-    const titleEl = document.getElementById('playing-title');
-    const artistEl = document.getElementById('playing-artist');
-    const iconEl = document.getElementById('playing-icon');
-    const playBtn = document.getElementById('media-play');
     if (np) {
-      titleEl.textContent = np.title;
-      artistEl.textContent = np.artist || ' ';
-      iconEl.textContent = '♪';
+      setPlayingText(np.title, np.artist || ' ');
+      setPlayingIcons('♪');
       // The play button shows what pressing it will do.
-      playBtn.innerHTML = np.is_playing ? PAUSE_SVG : PLAY_SVG;
+      setPlayButtons(np.is_playing);
       const key = `${np.title}|${np.artist}`;
       if (key !== lastTrackKey) {
         lastTrackKey = key;
@@ -1197,10 +1412,9 @@ async function tickNowPlaying() {
       }
       if (np.art_changed && np.art) setPlayingArt(np.art);
     } else {
-      titleEl.textContent = 'Nothing playing';
-      artistEl.textContent = 'Centari Bar';
-      iconEl.textContent = '♪';
-      playBtn.innerHTML = PLAY_SVG;
+      setPlayingText('Nothing playing', 'Centari Bar');
+      setPlayingIcons('♪');
+      setPlayButtons(false);
       lastTrackKey = '';
       setPlayingArt(null);
     }
@@ -1236,6 +1450,27 @@ document.getElementById('screenshot-btn').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------
+// Recently opened / Recycle Bin — these are just `shell:` folder URIs,
+// which `launch_app` already hands to the OS `start` command the same way
+// it does any pinned app or regular path, so no backend change was needed
+// for either button.
+// ---------------------------------------------------------------------
+document.getElementById('recent-files-btn').addEventListener('click', () => {
+  invoke('launch_app', { path: 'shell:Recent' });
+});
+document.getElementById('recycle-bin-btn').addEventListener('click', () => {
+  invoke('launch_app', { path: 'shell:RecycleBinFolder' });
+});
+
+// ---------------------------------------------------------------------
+// Show desktop / Notifications / On-screen keyboard — thin wrappers
+// around the Rust commands in power.rs.
+// ---------------------------------------------------------------------
+document.getElementById('show-desktop-btn').addEventListener('click', () => invoke('show_desktop'));
+document.getElementById('notifications-btn').addEventListener('click', () => invoke('open_notifications'));
+document.getElementById('osk-btn').addEventListener('click', () => invoke('open_osk'));
+
+// ---------------------------------------------------------------------
 // Power + volume — thin wrappers around the Rust commands. Restart/
 // shutdown confirm first since they're destructive and sit right next to
 // lock/sleep in the same widget.
@@ -1253,6 +1488,9 @@ const afterMedia = () => setTimeout(tickNowPlaying, 700);
 document.getElementById('media-prev').addEventListener('click', () => invoke('media_prev').then(afterMedia));
 document.getElementById('media-play').addEventListener('click', () => invoke('media_play_pause').then(afterMedia));
 document.getElementById('media-next').addEventListener('click', () => invoke('media_next').then(afterMedia));
+document.getElementById('media-play-mini').addEventListener('click', () => invoke('media_play_pause').then(afterMedia));
+document.getElementById('media-play-bar').addEventListener('click', () => invoke('media_play_pause').then(afterMedia));
+document.getElementById('media-next-bar').addEventListener('click', () => invoke('media_next').then(afterMedia));
 
 document.getElementById('vol-mute').addEventListener('click', () => invoke('volume_mute'));
 document.getElementById('vol-down').addEventListener('click', () => invoke('volume_down'));
@@ -1530,7 +1768,23 @@ const WIDGET_META = {
   screenshot:  { label: 'Screenshot',       cat: 'apps' },
   clipboard:   { label: 'Clipboard',        cat: 'apps' },
   now_playing: { label: 'Now playing',      cat: 'media' },
+  now_playing_mini: { label: 'Now playing (mini)', cat: 'media' },
+  now_playing_bar:  { label: 'Now playing (bar)',  cat: 'media' },
   weather:     { label: 'Weather',          cat: 'weather' },
+  weather_details:  { label: 'Weather details',     cat: 'weather' },
+  weather_hourly:   { label: 'Hourly forecast',      cat: 'weather' },
+  weather_sunrise:  { label: 'Sunrise & sunset',     cat: 'weather' },
+  weather_forecast: { label: 'Today & forecast',     cat: 'weather' },
+  day_progress:   { label: 'Day progress',   cat: 'productivity' },
+  month_progress: { label: 'Month progress', cat: 'productivity' },
+  year_progress:  { label: 'Year progress',  cat: 'productivity' },
+  recent_files: { label: 'Recently opened', cat: 'apps' },
+  recycle_bin:  { label: 'Recycle Bin',     cat: 'apps' },
+  show_desktop: { label: 'Show desktop',    cat: 'system' },
+  notifications:{ label: 'Notifications',  cat: 'system' },
+  osk:          { label: 'On-screen keyboard', cat: 'system' },
+  top_cpu: { label: 'Top CPU',  cat: 'system' },
+  top_ram: { label: 'Top RAM',  cat: 'system' },
 };
 
 // [id, label, sidebar glyph, glyph colour]

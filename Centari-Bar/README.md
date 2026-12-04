@@ -14,7 +14,7 @@ live widget dock that sits over or replaces your taskbar), built from scratch,
 with no license fee and no telemetry. Nothing in this repo was copied from any
 other project; it's an independent implementation of the same *kind* of app.
 
-## What's included (v0.4) — 20 widgets
+## What's included (v0.4) — base set, see "Added in this round" below for the latest 16
 
 - Full-width, frameless, transparent glass bar that replaces the real
   Windows taskbar (see "Taskbar replacement" below) — same width, same
@@ -82,7 +82,54 @@ the **Apps** and **Settings** pages.
 
 - System tray icon with Show/Hide/Quit
 
-## Added in this round
+## Added in this round (widget pack)
+
+16 new widgets, all built on top of infrastructure that already existed
+rather than new round trips to the backend:
+
+- **Storage: pick a drive.** Right-click the Storage widget for a menu of
+  every local drive (plus "All drives", the original summed behaviour).
+  The per-drive numbers come from the same single stats poll everything
+  else here already shared — `system.rs` now also returns a `disks` list
+  alongside the totals it always computed.
+- **Top CPU / Top RAM.** The single busiest process by CPU% and by memory,
+  also read off that same poll (`sysinfo`'s process list, refreshed once
+  per tick).
+- **Day / Month / Year progress** — three thin bars showing how far
+  through the day/month/year "now" is. Pure client-side date math, no
+  backend call.
+- **Recently opened** and **Recycle Bin** — `shell:Recent` and
+  `shell:RecycleBinFolder`, handed to the same `launch_app` command every
+  pinned app already uses, so neither needed a backend change at all.
+- **Show desktop**, **Notifications**, **On-screen keyboard** — Win+D,
+  Win+N, and `osk.exe`, the same "fire a built-in Windows action" pattern
+  as the existing Quick settings button.
+- **Four more weather widgets** — Details (wind/rain/hi-lo), Hourly (next
+  six hours), Sunrise & sunset, and Today & forecast (next three days).
+  One upgraded Open-Meteo call now also asks for wind, precipitation,
+  hourly and daily data, so these share the exact same fetch the original
+  Weather widget already made every 30 minutes — no extra network calls.
+- **Now Playing (mini)** and **Now Playing (bar)** — two more layouts for
+  the same now-playing data the original widget already polls.
+
+**Deliberately not in this round** — each needs something this pass
+didn't want to add blind:
+- GitHub activity / notifications and the AI-usage-limits widgets (Claude,
+  ChatGPT, Gemini, etc.) each need their own third-party API or token, and
+  a decision about where that token lives.
+- Audio Output and Microphone sliders, and a real Brightness slider: the
+  volume/brightness widgets here still use the "nudge" media-key trick
+  (see the Volume caveat below); an exact-level slider needs
+  `IAudioEndpointVolume` (audio) or the WMI `WmiMonitorBrightnessMethods`
+  class (brightness) instead.
+- A live keyboard-language readout (the new widget switches layout with
+  Win+Space, but doesn't yet show which one is active — see the
+  `switch_language` comment in `power.rs` for what a real readout needs).
+- Theme toggle and Do Not Disturb: both are registry-key + broadcast
+  changes that felt worth getting right on a real machine rather than
+  guessing the exact keys blind.
+
+## Added in an earlier round
 
 - **World clock: Auto or forced.** Auto follows the timezone of the location
   the weather widget uses (IP-detected, or the city you picked); Force a

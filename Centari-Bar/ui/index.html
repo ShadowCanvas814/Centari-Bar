@@ -157,6 +157,102 @@
       </button>
     </section>
 
+    <!-- Progress widgets: how far through today / this month / this year -->
+    <section class="widget widget-progress" id="w-day-progress" data-widget="day_progress">
+      <span class="progress-label">Day</span>
+      <div class="progress-track"><div class="progress-fill" id="day-progress-fill"></div></div>
+      <span class="progress-pct" id="day-progress-pct">0%</span>
+    </section>
+
+    <section class="widget widget-progress" id="w-month-progress" data-widget="month_progress">
+      <span class="progress-label">Month</span>
+      <div class="progress-track"><div class="progress-fill" id="month-progress-fill"></div></div>
+      <span class="progress-pct" id="month-progress-pct">0%</span>
+    </section>
+
+    <section class="widget widget-progress" id="w-year-progress" data-widget="year_progress">
+      <span class="progress-label">Year</span>
+      <div class="progress-track"><div class="progress-fill" id="year-progress-fill"></div></div>
+      <span class="progress-pct" id="year-progress-pct">0%</span>
+    </section>
+
+    <!-- Quick system shortcuts -->
+    <section class="widget" id="w-recent-files" data-widget="recent_files">
+      <button class="icon-btn" id="recent-files-btn" title="Recently opened">🕘</button>
+    </section>
+
+    <section class="widget" id="w-recycle-bin" data-widget="recycle_bin">
+      <button class="icon-btn" id="recycle-bin-btn" title="Recycle Bin">🗑</button>
+    </section>
+
+    <section class="widget" id="w-show-desktop" data-widget="show_desktop">
+      <button class="icon-btn" id="show-desktop-btn" title="Show desktop">🖥</button>
+    </section>
+
+    <section class="widget" id="w-notifications" data-widget="notifications">
+      <button class="icon-btn" id="notifications-btn" title="Notifications">🔔</button>
+    </section>
+
+    <section class="widget" id="w-osk" data-widget="osk">
+      <button class="icon-btn" id="osk-btn" title="On-screen keyboard">⌨</button>
+    </section>
+
+    <!-- Extra weather widgets — share the same detected/chosen location as
+         the main Weather widget, just different slices of the same data. -->
+    <section class="widget widget-wx-extra" id="w-weather-details" data-widget="weather_details">
+      <span class="weather-icon" id="wxd-icon">✦</span>
+      <div class="wx-col">
+        <span class="weather-temp" id="wxd-temp">--°</span>
+        <span class="wx-sub" id="wxd-sub">H --° L --°</span>
+      </div>
+      <div class="wx-col">
+        <span class="wx-sub" id="wxd-wind">↗ -- km/h</span>
+        <span class="wx-sub" id="wxd-rain">💧 -- mm</span>
+      </div>
+    </section>
+
+    <section class="widget widget-wx-extra" id="w-weather-hourly" data-widget="weather_hourly">
+      <div class="wx-hourly-list" id="wx-hourly-list"></div>
+    </section>
+
+    <section class="widget widget-wx-extra" id="w-weather-sunrise" data-widget="weather_sunrise">
+      <span class="wx-sub">🌅</span><span class="mini-value" id="wx-sunrise">--:--</span>
+      <span class="wx-sub">🌇</span><span class="mini-value" id="wx-sunset">--:--</span>
+    </section>
+
+    <section class="widget widget-wx-extra" id="w-weather-forecast" data-widget="weather_forecast">
+      <span class="weather-icon" id="wxf-icon">✦</span>
+      <span class="weather-temp" id="wxf-temp">--°</span>
+      <div class="wx-forecast-list" id="wx-forecast-list"></div>
+    </section>
+
+    <!-- Top process by CPU / by RAM, from the same single stats poll -->
+    <section class="widget" id="w-top-cpu" data-widget="top_cpu">
+      <span class="mini-icon">⚡</span>
+      <span class="mini-value" id="top-cpu-value">--</span>
+    </section>
+
+    <section class="widget" id="w-top-ram" data-widget="top_ram">
+      <span class="mini-icon">🧠</span>
+      <span class="mini-value" id="top-ram-value">--</span>
+    </section>
+
+    <!-- Compact Now Playing layouts, same media data as the main widget -->
+    <section class="widget widget-playing-mini" id="w-now-playing-mini" data-widget="now_playing_mini">
+      <div class="playing-art mini" id="playing-mini-art"><span id="playing-mini-icon">♪</span></div>
+      <button class="icon-btn play" id="media-play-mini" title="Play / pause"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+    </section>
+
+    <section class="widget widget-playing-bar" id="w-now-playing-bar" data-widget="now_playing_bar">
+      <div class="playing-art" id="playing-bar-art"><span id="playing-bar-icon">♪</span></div>
+      <div class="playing-text">
+        <span class="playing-title" id="playing-bar-title">Nothing playing</span>
+        <span class="playing-artist" id="playing-bar-artist">Centari Bar</span>
+      </div>
+      <button class="icon-btn play" id="media-play-bar" title="Play / pause"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="icon-btn" id="media-next-bar" title="Next"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M16 6h2v12h-2zM4 6v12l10.5-6z"/></svg></button>
+    </section>
+
     <button class="settings-btn" id="settings-btn" title="Settings"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
   </div>
 

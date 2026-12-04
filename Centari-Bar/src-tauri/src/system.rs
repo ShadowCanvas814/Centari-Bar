@@ -62,7 +62,27 @@ impl MonitorState {
     }
 }
 
-#[derive(Serialize, Clone, Copy)]
+/// One local drive's space, for the Storage widget's right-click "which
+/// drive" picker. `mount_point` is what the frontend keys the selection on
+/// (e.g. "C:\\") since drive letters are the only stable identifier sysinfo
+/// gives us on Windows.
+#[derive(Serialize, Clone)]
+pub struct DiskInfo {
+    pub name: String,
+    pub mount_point: String,
+    pub used_gb: f32,
+    pub total_gb: f32,
+}
+
+/// One process snapshot, for the Top CPU / Top RAM widgets.
+#[derive(Serialize, Clone)]
+pub struct ProcInfo {
+    pub name: String,
+    pub cpu_percent: f32,
+    pub mem_mb: u64,
+}
+
+#[derive(Serialize, Clone)]
 pub struct SystemStats {
     pub cpu_percent: f32,
     pub mem_used_mb: u64,
@@ -71,6 +91,9 @@ pub struct SystemStats {
     /// drive) — simplest useful number for a small HUD tile.
     pub disk_used_gb: f32,
     pub disk_total_gb: f32,
+    /// Per-drive breakdown behind the summed numbers above, so the Storage
+    /// widget can show one chosen drive instead of the sum of all of them.
+    pub disks: Vec<DiskInfo>,
     /// KB/s since the last poll. Assumes this command is called on the
     /// frontend's fixed 2s interval, same as the CPU-usage assumption below.
     pub net_down_kbps: f32,
@@ -84,6 +107,11 @@ pub struct SystemStats {
     /// on Windows (see the README's caveat on this widget — it's the least
     /// reliable one here, for reasons outside this app's control).
     pub cpu_temp_c: Option<f32>,
+    /// The single busiest process by CPU%, for the "Top CPU" widget. `None`
+    /// only in the unlikely case the process list comes back empty.
+    pub top_cpu: Option<ProcInfo>,
+    /// The single heaviest process by resident memory, for "Top RAM".
+    pub top_ram: Option<ProcInfo>,
 }
 
 #[tauri::command]
@@ -102,12 +130,26 @@ pub fn get_system_stats(state: tauri::State<MonitorState>) -> SystemStats {
     // --- Disks ---
     let mut disks = state.disks.lock().unwrap();
     disks.refresh(true);
+    let gb = |b: u64| b as f32 / 1024.0 / 1024.0 / 1024.0;
     let (mut total_bytes, mut avail_bytes) = (0u64, 0u64);
+    let mut disk_list = Vec::new();
     for disk in disks.list() {
         total_bytes += disk.total_space();
         avail_bytes += disk.available_space();
+        let total = gb(disk.total_space());
+        let used = total - gb(disk.available_space());
+        // Skip zero-size entries (some virtual/optical drives report 0,
+        // and they're useless in a drive picker).
+        if total <= 0.0 {
+            continue;
+        }
+        disk_list.push(DiskInfo {
+            name: disk.name().to_string_lossy().to_string(),
+            mount_point: disk.mount_point().to_string_lossy().to_string(),
+            used_gb: used,
+            total_gb: total,
+        });
     }
-    let gb = |b: u64| b as f32 / 1024.0 / 1024.0 / 1024.0;
     let disk_total_gb = gb(total_bytes);
     let disk_used_gb = disk_total_gb - gb(avail_bytes);
 
@@ -147,18 +189,40 @@ pub fn get_system_stats(state: tauri::State<MonitorState>) -> SystemStats {
     components.refresh(true);
     let cpu_temp_c = components.list().iter().find_map(|c| c.temperature());
 
+    // --- Top CPU / Top RAM ---
+    // Reuses the same `sys` handle as the CPU/RAM read above, so this is
+    // still the one poll the whole dock shares — no extra round trip for
+    // either of these two widgets.
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let mut top_cpu: Option<ProcInfo> = None;
+    let mut top_ram: Option<ProcInfo> = None;
+    for proc in sys.processes().values() {
+        let name = proc.name().to_string_lossy().to_string();
+        let cpu = proc.cpu_usage();
+        let mem_mb = proc.memory() / 1024 / 1024;
+        if top_cpu.as_ref().map_or(true, |p| cpu > p.cpu_percent) {
+            top_cpu = Some(ProcInfo { name: name.clone(), cpu_percent: cpu, mem_mb });
+        }
+        if top_ram.as_ref().map_or(true, |p| mem_mb > p.mem_mb) {
+            top_ram = Some(ProcInfo { name, cpu_percent: cpu, mem_mb });
+        }
+    }
+
     SystemStats {
         cpu_percent,
         mem_used_mb,
         mem_total_mb,
         disk_used_gb,
         disk_total_gb,
+        disks: disk_list,
         net_down_kbps,
         net_up_kbps,
         uptime_secs,
         battery_percent,
         battery_charging,
         cpu_temp_c,
+        top_cpu,
+        top_ram,
     }
 }
 

@@ -97,6 +97,11 @@ pub struct AppConfig {
     /// (like Windows' "Lock the taskbar").
     #[serde(default)]
     pub bar_locked: bool,
+    /// Which drive the Storage widget shows, picked from its right-click
+    /// menu. The mount point (e.g. "C:\\"), or `None` for the original
+    /// "all drives summed" behaviour.
+    #[serde(default)]
+    pub disk_drive: Option<String>,
 }
 
 fn default_dock_style() -> String {
@@ -146,6 +151,22 @@ fn all_widget_ids() -> Vec<String> {
         "volume",
         "tray",
         "quick_settings",
+        "day_progress",
+        "month_progress",
+        "year_progress",
+        "recent_files",
+        "recycle_bin",
+        "show_desktop",
+        "notifications",
+        "osk",
+        "weather_details",
+        "weather_hourly",
+        "weather_sunrise",
+        "weather_forecast",
+        "top_cpu",
+        "top_ram",
+        "now_playing_mini",
+        "now_playing_bar",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -185,6 +206,7 @@ impl Default for AppConfig {
             weather_loc: None,
             taskbar_mode: "replace".to_string(),
             bar_locked: false,
+            disk_drive: None,
         }
     }
 }

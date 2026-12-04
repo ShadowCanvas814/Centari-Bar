@@ -132,3 +132,51 @@ fn send_win_combo(_key: u8) {}
 pub fn open_quick_settings() {
     send_win_combo(0x41); // 'A'
 }
+
+/// Show-desktop toggle, same as clicking the little sliver at the far right
+/// of the real taskbar (which this dock hides) — Win+D minimizes everything,
+/// pressing it again restores.
+#[tauri::command]
+pub fn show_desktop() {
+    send_win_combo(0x44); // 'D'
+}
+
+/// Opens Windows 11's notification center / Focus assist flyout.
+#[tauri::command]
+pub fn open_notifications() {
+    send_win_combo(0x4E); // 'N'
+}
+
+/// Cycles the keyboard's input language, the same shortcut the real
+/// language indicator on the taskbar responds to. There's no plain Win32
+/// call to read or set this reliably across every app's own input context,
+/// so this is a nudge, not a picker — same spirit as the volume keys above.
+///
+/// TODO(windows-api): a real "ENG / FRA / …" readout for the widget's label
+/// would need `GetKeyboardLayout` on the foreground thread's input context
+/// (`Win32_UI_Input_KeyboardAndMouse`, already a dependency) plus a LANGID →
+/// short-name table; left as a stub since it's more surface area than a
+/// blind pass can verify without a Windows machine to test the mapping on.
+#[tauri::command]
+pub fn switch_language() {
+    send_win_combo(0x20); // VK_SPACE
+}
+
+/// Launches the on-screen keyboard.
+#[tauri::command]
+pub fn open_osk() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        Command::new("cmd")
+            .args(["/C", "start", "", "osk.exe"])
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("On-screen keyboard is only implemented for Windows.".into())
+    }
+}
